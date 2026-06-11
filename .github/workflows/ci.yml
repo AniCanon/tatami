@@ -16,11 +16,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Swift Version
-        run: swift --version
+      - name: Xcode Version
+        run: xcodebuild -version
 
+      # xcodebuild rather than `swift test`: the @Entry environment-key macro
+      # (SwiftUIMacros) is not available to CLI SwiftPM builds.
       - name: Run Tests
-        run: swift test
+        run: xcodebuild test -scheme Tatami-Package -destination 'platform=macOS' -quiet
 
-      - name: Build Demo
-        run: swift build --target TatamiDemo
+      - name: Build Demo App
+        run: xcodebuild build -project Examples/TatamiDemoApp/TatamiDemoApp.xcodeproj -scheme TatamiDemoApp -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet

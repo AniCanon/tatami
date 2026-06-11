@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.1.1 "Open House" - 2026-06-11
+
+### Added
+
+- `Examples/TatamiDemoApp`: a runnable iOS app project hosting `MasonryDemoView` — open it and hit Run.
+
+### Changed
+
+- Environment keys now use SwiftUI's `@Entry` macro. Package verification moved from `swift test` to `xcodebuild` (CI included), since the macro's plugin is not available to CLI SwiftPM builds.
+- README: the AniCanon link points to anicanon.studio, and copy was tightened.
+
 ## 0.1.0 "First Mat" - 2026-06-11
 
 ### Added

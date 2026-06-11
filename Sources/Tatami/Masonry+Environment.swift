@@ -1,61 +1,23 @@
 import SwiftUI
 
-// Manual EnvironmentKey conformances (not the @Entry macro): the macro's plugin
-// is unavailable to CLI `swift build`/`swift test`, which this package supports.
-
-private struct MasonryColumnsKey: EnvironmentKey {
-    static let defaultValue: MasonryColumns = .fixed(2)
-}
-
-private struct MasonrySpacingKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 8
-}
-
-private struct MasonryClampRatioKey: EnvironmentKey {
-    static let defaultValue: ClosedRange<Double>? = nil
-}
-
-private struct MasonryRenderMarginKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 1
-}
-
-private struct MasonryCellSizeKey: EnvironmentKey {
-    static let defaultValue: CGSize = .zero
-}
-
 public extension EnvironmentValues {
     /// Column policy for ``Masonry`` views in this environment.
-    var masonryColumns: MasonryColumns {
-        get { self[MasonryColumnsKey.self] }
-        set { self[MasonryColumnsKey.self] = newValue }
-    }
+    @Entry var masonryColumns: MasonryColumns = .fixed(2)
 
     /// Gap between columns and vertically stacked cells, in points.
-    var masonrySpacing: CGFloat {
-        get { self[MasonrySpacingKey.self] }
-        set { self[MasonrySpacingKey.self] = newValue }
-    }
+    @Entry var masonrySpacing: CGFloat = 8
 
     /// Optional band that cell aspect ratios are clamped into.
-    var masonryClampRatio: ClosedRange<Double>? {
-        get { self[MasonryClampRatioKey.self] }
-        set { self[MasonryClampRatioKey.self] = newValue }
-    }
+    @Entry var masonryClampRatio: ClosedRange<Double>? = nil
 
     /// Off-screen render margin, in multiples of the viewport height.
-    var masonryRenderMargin: CGFloat {
-        get { self[MasonryRenderMarginKey.self] }
-        set { self[MasonryRenderMarginKey.self] = newValue }
-    }
+    @Entry var masonryRenderMargin: CGFloat = 1
 
     /// The exact size the enclosing ``Masonry`` cell is laid out at.
     /// Set by ``Masonry`` for each cell's subtree — useful for sizing media
     /// decodes (e.g. image downsampling targets) to what is actually displayed.
     /// `.zero` outside a masonry cell.
-    var masonryCellSize: CGSize {
-        get { self[MasonryCellSizeKey.self] }
-        set { self[MasonryCellSizeKey.self] = newValue }
-    }
+    @Entry var masonryCellSize: CGSize = .zero
 }
 
 public extension View {

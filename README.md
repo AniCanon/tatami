@@ -14,7 +14,7 @@ mixed-aspect media.
   <img src="assets/demo.gif" alt="Tatami scrolling a mixed-aspect gallery" width="300">
 </p>
 
-Tatami powers the gallery in the [AniCanon](https://github.com/AniCanon)
+Tatami powers the gallery in the [AniCanon](https://anicanon.studio)
 companion app — the demo above is a capture of it. AniCanon projects generate
 scenes in many shapes (portrait character moments, square stills, ultrawide
 establishing shots), and a uniform grid cropped them all into sameness. Tatami
@@ -93,8 +93,14 @@ display-time decoding will look up.
 
 ## Demo
 
-The `TatamiDemo` library ships a dependency-free, offline demo view — 400
-mixed-ratio cells with adaptive columns:
+Open `Examples/TatamiDemoApp/TatamiDemoApp.xcodeproj` and hit Run — a
+dependency-free, offline demo: 400 mixed-ratio cells with adaptive columns,
+where each cell displays its index, aspect ratio, and laid-out size (read from
+`\.masonryCellSize`). That makes layout behavior easy to eyeball while
+experimenting with the modifiers.
+
+The same view also ships as the `TatamiDemo` library product, one import away
+in your own app or previews:
 
 ```swift
 import TatamiDemo
@@ -103,10 +109,6 @@ struct ContentView: View {
     var body: some View { MasonryDemoView() }
 }
 ```
-
-Each demo cell displays its index, aspect ratio, and laid-out size (read from
-`\.masonryCellSize`), which makes layout behavior easy to eyeball while
-experimenting with the modifiers.
 
 ## How it works
 
