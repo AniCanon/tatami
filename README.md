@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/tatami-logo.png" alt="Tatami" width="320">
+  <img src="assets/tatami-logo.png" alt="Tatami" width="180">
 </p>
 
 [![CI](https://github.com/AniCanon/tatami/actions/workflows/ci.yml/badge.svg)](https://github.com/AniCanon/tatami/actions/workflows/ci.yml)
@@ -13,6 +13,14 @@ media.
 <p align="center">
   <img src="assets/demo.gif" alt="Tatami scrolling a mixed-aspect gallery" width="300">
 </p>
+
+Tatami powers the gallery in the [AniCanon](https://github.com/AniCanon)
+companion app — the demo above is a capture of it. AniCanon projects generate
+scenes in many shapes (portrait character moments, square stills, ultrawide
+establishing shots), and a uniform grid cropped them all into sameness. Tatami
+was built to show that media at its native aspect ratio without giving up
+scroll performance, and extracted into this package once nothing app-specific
+was left in it.
 
 ## Why
 
