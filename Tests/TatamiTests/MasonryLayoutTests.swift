@@ -121,4 +121,26 @@ import Testing
         #expect(layout.entries.map(\.id) == ["a", "b", "c"])
         #expect(layout.entries.map(\.index) == [0, 1, 2])
     }
+
+    @Test func intersectionQueryReturnsOnlyOverlappingEntries() {
+        // 1 column, width 100, spacing 0, four square items stacked at y 0/100/200/300.
+        let layout = MasonryLayout<String>.calculate(
+            items: [(id: "a", ratio: 1.0), (id: "b", ratio: 1.0), (id: "c", ratio: 1.0), (id: "d", ratio: 1.0)],
+            containerWidth: 100,
+            configuration: self.config(columns: 1)
+        )
+        // Window y 150..<350 overlaps b (partially), c (fully), d (partially).
+        let visible = layout.entries(intersecting: CGRect(x: 0, y: 150, width: 100, height: 200))
+        #expect(visible.map(\.id) == ["b", "c", "d"])
+    }
+
+    @Test func intersectionQueryWithDisjointRectIsEmpty() {
+        let layout = MasonryLayout<String>.calculate(
+            items: [(id: "a", ratio: 1.0)],
+            containerWidth: 100,
+            configuration: self.config(columns: 1)
+        )
+        let visible = layout.entries(intersecting: CGRect(x: 0, y: 500, width: 100, height: 100))
+        #expect(visible.isEmpty)
+    }
 }
