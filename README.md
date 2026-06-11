@@ -6,9 +6,9 @@
 
 # Tatami
 
-A virtualized column-masonry layout for SwiftUI. Tatami mats tile a room with
-mixed-orientation rectangles — Tatami tiles your scroll view with mixed-aspect
-media.
+A lightweight, virtualized column-masonry layout for SwiftUI. Tatami mats tile
+a room with mixed-orientation rectangles — Tatami tiles your scroll view with
+mixed-aspect media.
 
 <p align="center">
   <img src="assets/demo.gif" alt="Tatami scrolling a mixed-aspect gallery" width="300">
@@ -31,12 +31,11 @@ was left in it.
   Hundreds of media cells scroll smoothly.
 - **Deterministic.** Cell heights derive from aspect ratios, not measurement, so
   there is no layout shifting and the scroll indicator never jumps.
-- **Zero dependencies.** Pure SwiftUI. iOS 18+, macOS 15+.
 
 ## Usage
 
 The initializer takes your data, an aspect-ratio source, and a cell builder —
-everything else is a modifier, in the spirit of SwiftUI's `Grid`:
+everything else is a modifier:
 
 ```swift
 import Tatami
