@@ -23,7 +23,7 @@ import Testing
 
     @Test func zeroWidthProducesEmptyLayout() {
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 1.0)],
+            items: [.init(id: "a", ratio: 1.0)],
             containerWidth: 0,
             configuration: self.config()
         )
@@ -35,7 +35,7 @@ import Testing
         // 2 columns, width 210, spacing 10 → columnWidth = (210 - 10) / 2 = 100
         // ratio 2.0 → height = 100 / 2 = 50
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 2.0)],
+            items: [.init(id: "a", ratio: 2.0)],
             containerWidth: 210,
             configuration: self.config(columns: 2, spacing: 10)
         )
@@ -50,7 +50,7 @@ import Testing
         // b: ratio 2.0 → h 50  → col 1 (y 0)
         // c: ratio 1.0 → h 100 → col 1 is shorter (50 < 100) → x 100, y 50
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 1.0), (id: "b", ratio: 2.0), (id: "c", ratio: 1.0)],
+            items: [.init(id: "a", ratio: 1.0), .init(id: "b", ratio: 2.0), .init(id: "c", ratio: 1.0)],
             containerWidth: 200,
             configuration: self.config(columns: 2)
         )
@@ -63,7 +63,7 @@ import Testing
         // a: ratio 1.0 → frame (0, 0, 100, 100)
         // b: ratio 1.0 → y = 100 + 10 = 110
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 1.0), (id: "b", ratio: 1.0)],
+            items: [.init(id: "a", ratio: 1.0), .init(id: "b", ratio: 1.0)],
             containerWidth: 100,
             configuration: self.config(columns: 1, spacing: 10)
         )
@@ -74,7 +74,7 @@ import Testing
     @Test func tieBreaksToLeftmostColumn() {
         // 2 columns, equal heights after a and b → c goes back to column 0.
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 1.0), (id: "b", ratio: 1.0), (id: "c", ratio: 1.0)],
+            items: [.init(id: "a", ratio: 1.0), .init(id: "b", ratio: 1.0), .init(id: "c", ratio: 1.0)],
             containerWidth: 200,
             configuration: self.config(columns: 2)
         )
@@ -84,7 +84,7 @@ import Testing
     @Test func ratioIsClampedToConfiguredBand() {
         let clamp = (9.0 / 16.0)...(16.0 / 9.0)
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "wide", ratio: 21.0 / 9.0), (id: "tall", ratio: 0.2)],
+            items: [.init(id: "wide", ratio: 21.0 / 9.0), .init(id: "tall", ratio: 0.2)],
             containerWidth: 100,
             configuration: self.config(columns: 1, clamp: clamp)
         )
@@ -94,7 +94,7 @@ import Testing
 
     @Test func ratioIsNotClampedWithoutBand() {
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "wide", ratio: 21.0 / 9.0)],
+            items: [.init(id: "wide", ratio: 21.0 / 9.0)],
             containerWidth: 100,
             configuration: self.config(columns: 1)
         )
@@ -103,7 +103,7 @@ import Testing
 
     @Test func invalidRatioFallsBackToSquare() {
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "zero", ratio: 0), (id: "negative", ratio: -2), (id: "nan", ratio: .nan)],
+            items: [.init(id: "zero", ratio: 0), .init(id: "negative", ratio: -2), .init(id: "nan", ratio: .nan)],
             containerWidth: 100,
             configuration: self.config(columns: 1)
         )
@@ -114,7 +114,7 @@ import Testing
 
     @Test func entriesPreserveSourceOrderAndOriginalIndex() {
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 1.0), (id: "b", ratio: 0.5), (id: "c", ratio: 2.0)],
+            items: [.init(id: "a", ratio: 1.0), .init(id: "b", ratio: 0.5), .init(id: "c", ratio: 2.0)],
             containerWidth: 300,
             configuration: self.config(columns: 3)
         )
@@ -125,7 +125,7 @@ import Testing
     @Test func intersectionQueryReturnsOnlyOverlappingEntries() {
         // 1 column, width 100, spacing 0, four square items stacked at y 0/100/200/300.
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 1.0), (id: "b", ratio: 1.0), (id: "c", ratio: 1.0), (id: "d", ratio: 1.0)],
+            items: [.init(id: "a", ratio: 1.0), .init(id: "b", ratio: 1.0), .init(id: "c", ratio: 1.0), .init(id: "d", ratio: 1.0)],
             containerWidth: 100,
             configuration: self.config(columns: 1)
         )
@@ -136,7 +136,7 @@ import Testing
 
     @Test func intersectionQueryWithDisjointRectIsEmpty() {
         let layout = MasonryLayout<String>.calculate(
-            items: [(id: "a", ratio: 1.0)],
+            items: [.init(id: "a", ratio: 1.0)],
             containerWidth: 100,
             configuration: self.config(columns: 1)
         )

@@ -3,6 +3,17 @@ import CoreGraphics
 /// Precomputed masonry geometry: exact frames for every item plus total content height.
 /// Pure value type — all placement math lives here so it can be tested without UI.
 public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
+    /// An input item: a stable identity plus its aspect ratio (width / height).
+    public struct Item: Equatable, Sendable {
+        public let id: ID
+        public let ratio: Double
+
+        public init(id: ID, ratio: Double) {
+            self.id = id
+            self.ratio = ratio
+        }
+    }
+
     public struct Entry: Equatable, Identifiable, Sendable {
         public let id: ID
         /// Index of the item in the source collection.
@@ -26,7 +37,7 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
     /// Places each item into the currently shortest column (ties break leftmost),
     /// preserving source order top-to-bottom.
     public static func calculate(
-        items: [(id: ID, ratio: Double)],
+        items: [Item],
         containerWidth: CGFloat,
         configuration: MasonryConfiguration
     ) -> Self {

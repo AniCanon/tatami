@@ -8,6 +8,7 @@ public struct MasonryConfiguration: Equatable, Sendable {
     public var spacing: CGFloat
     /// Optional band that cell aspect ratios (width / height) are clamped into.
     /// Media outside the band should be rendered fill-cropped by the consumer's cell.
+    /// Ranges with a non-positive lower bound are ignored.
     public var clampRatio: ClosedRange<Double>?
     /// Size of the off-screen render margin, in multiples of the viewport height.
     public var prefetchFactor: CGFloat
@@ -20,7 +21,7 @@ public struct MasonryConfiguration: Equatable, Sendable {
     ) {
         self.columns = max(1, columns)
         self.spacing = max(0, spacing)
-        self.clampRatio = clampRatio
+        self.clampRatio = clampRatio.flatMap { $0.lowerBound > 0 ? $0 : nil }
         self.prefetchFactor = max(0, prefetchFactor)
     }
 }

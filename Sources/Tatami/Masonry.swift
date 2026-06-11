@@ -16,8 +16,10 @@ public struct Masonry<Data: RandomAccessCollection, Cell: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let data: Data
     private let configuration: MasonryConfiguration
-    private let aspectRatio: (Data.Element) -> Double
     private let cell: (Data.Element, Int) -> Cell
+    /// Mapped once at init time so scroll-driven body evaluations do not re-invoke
+    /// the aspect-ratio closure or allocate a new array on every band crossing.
+    private let itemKeys: [MasonryLayout<Data.Element.ID>.Item]
 
     @State private var layout: MasonryLayout<Data.Element.ID> = .empty
     @State private var containerWidth: CGFloat = 0
@@ -31,8 +33,8 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ) {
         self.data = data
         self.configuration = configuration
-        self.aspectRatio = aspectRatio
         self.cell = cell
+        self.itemKeys = data.map { MasonryLayout.Item(id: $0.id, ratio: aspectRatio($0)) }
     }
 
     public var body: some View {
@@ -67,7 +69,10 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
 
     private var visibleEntries: [MasonryLayout<Data.Element.ID>.Entry] {
         // `layout` can be one frame staler than `data` (state updates after body
-        // evaluation), so drop entries whose index no longer exists.
+        // evaluation), so drop entries whose index no longer exists. As a related
+        // limitation: if data is replaced at the same count before recalculate runs,
+        // a cell may render the new element's content under the old entry's identity
+        // and frame for one frame; this self-heals on the next layout pass.
         self.layout
             .entries(intersecting: self.renderRect)
             .filter { $0.index < self.data.count }
@@ -84,17 +89,13 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     }
 
     private var layoutInputs: LayoutInputs<Data.Element.ID> {
-        LayoutInputs(
-            items: self.data.map { ItemKey(id: $0.id, ratio: self.aspectRatio($0)) },
-            width: self.containerWidth,
-            configuration: self.configuration
-        )
+        LayoutInputs(items: self.itemKeys, width: self.containerWidth, configuration: self.configuration)
     }
 
     private func recalculate() {
         let inputs = self.layoutInputs
         self.layout = MasonryLayout.calculate(
-            items: inputs.items.map { (id: $0.id, ratio: $0.ratio) },
+            items: inputs.items,
             containerWidth: inputs.width,
             configuration: inputs.configuration
         )
@@ -105,13 +106,8 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     }
 }
 
-private struct ItemKey<ID: Hashable>: Equatable {
-    let id: ID
-    let ratio: Double
-}
-
-private struct LayoutInputs<ID: Hashable>: Equatable {
-    let items: [ItemKey<ID>]
+private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
+    let items: [MasonryLayout<ID>.Item]
     let width: CGFloat
     let configuration: MasonryConfiguration
 }

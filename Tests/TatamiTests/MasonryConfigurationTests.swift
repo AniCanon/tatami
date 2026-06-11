@@ -16,4 +16,9 @@ import Testing
         #expect(config.spacing == 0)
         #expect(config.prefetchFactor == 0)
     }
+
+    @Test func nonPositiveClampRatioIsIgnored() {
+        let config = MasonryConfiguration(clampRatio: 0...2)
+        #expect(config.clampRatio == nil)
+    }
 }
