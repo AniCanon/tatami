@@ -1,8 +1,18 @@
+<p align="center">
+  <img src="assets/tatami-logo.png" alt="Tatami" width="320">
+</p>
+
+[![CI](https://github.com/AniCanon/tatami/actions/workflows/ci.yml/badge.svg)](https://github.com/AniCanon/tatami/actions/workflows/ci.yml)
+
 # Tatami
 
 A virtualized column-masonry layout for SwiftUI. Tatami mats tile a room with
 mixed-orientation rectangles — Tatami tiles your scroll view with mixed-aspect
 media.
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Tatami scrolling a mixed-aspect gallery" width="300">
+</p>
 
 ## Why
 
@@ -74,6 +84,23 @@ heights beyond it), each element at most once per view identity. Wire it to your
 image pipeline's prefetcher using the provided sizes so cache keys match what
 display-time decoding will look up.
 
+## Demo
+
+The `TatamiDemo` library ships a dependency-free, offline demo view — 400
+mixed-ratio cells with adaptive columns:
+
+```swift
+import TatamiDemo
+
+struct ContentView: View {
+    var body: some View { MasonryDemoView() }
+}
+```
+
+Each demo cell displays its index, aspect ratio, and laid-out size (read from
+`\.masonryCellSize`), which makes layout behavior easy to eyeball while
+experimenting with the modifiers.
+
 ## How it works
 
 `MasonryLayout.calculate` walks the items once (O(n)), appending each to the
@@ -81,3 +108,21 @@ currently shortest column, and returns exact frames plus the total content
 height. The view tracks the scroll offset quantized into coarse bands, so its
 body only re-evaluates a few times per screenful, rendering
 `layout.entries(intersecting: renderWindow)` as absolutely-positioned cells.
+
+Two behaviors worth knowing, both deliberate:
+
+- Cells are clipped to their computed frames, so fill-mode media crops cleanly
+  instead of bleeding over neighbors.
+- If you pair cells with `matchedTransitionSource` for zoom navigation, register
+  only the **active** cell (drive it from state) — registering every cell makes
+  scroll-driven mount/unmount churn navigation transition preferences and
+  re-evaluate the navigation subtree mid-scroll.
+
+## Limitations
+
+- Layout is left-to-right; right-to-left locales are not mirrored yet.
+- Vertical scrolling only.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
