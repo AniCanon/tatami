@@ -132,4 +132,4 @@ Two behaviors worth knowing, both deliberate:
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Tatami is released under the MIT license.
