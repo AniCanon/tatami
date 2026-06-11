@@ -8,7 +8,7 @@ import Testing
         spacing: CGFloat = 0,
         clamp: ClosedRange<Double>? = nil
     ) -> MasonryConfiguration {
-        MasonryConfiguration(columns: columns, spacing: spacing, clampRatio: clamp)
+        MasonryConfiguration(columns: .fixed(columns), spacing: spacing, clampRatio: clamp)
     }
 
     @Test func emptyItemsProduceEmptyLayout() {

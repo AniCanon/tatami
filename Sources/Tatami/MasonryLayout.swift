@@ -43,8 +43,8 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
     ) -> Self {
         guard containerWidth > 0, !items.isEmpty else { return .empty }
 
-        let columns = configuration.columns
         let spacing = configuration.spacing
+        let columns = configuration.columns.count(for: containerWidth, spacing: spacing)
         let columnWidth = (containerWidth - spacing * CGFloat(columns - 1)) / CGFloat(columns)
         guard columnWidth > 0 else { return .empty }
 
