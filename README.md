@@ -17,26 +17,35 @@ media.
 
 ## Usage
 
+The initializer takes your data, an aspect-ratio source, and a cell builder —
+everything else is a modifier, in the spirit of SwiftUI's `Grid`:
+
 ```swift
 import Tatami
 
-Masonry(
-    scenes,
-    configuration: MasonryConfiguration(
-        columns: .adaptive(minWidth: 130),        // or .fixed(3); adaptive handles iPad/resize
-        spacing: 4,
-        clampRatio: (9.0 / 16.0)...(16.0 / 9.0)   // optional: keep extreme ratios usable
-    ),
-    aspectRatio: { $0.aspectRatio ?? 16.0 / 9.0 } // you own the fallback policy
-) { scene, context in
-    SceneCell(
-        scene: scene,                              // you own the cell
-        index: context.index,                      // original index in your collection
-        targetSize: context.size                   // exact laid-out size — ideal decode target
-    )
+Masonry(scenes, aspectRatio: { $0.aspectRatio ?? 16.0 / 9.0 }) { scene in
+    SceneCell(scene: scene)                        // you own the cell
 }
+.masonryColumns(.adaptive(minWidth: 150))          // or .fixed(3); adaptive handles iPad/resize
+.masonrySpacing(4)
+.masonryClampRatio((9.0 / 16.0)...(16.0 / 9.0))    // optional: keep extreme ratios usable
 .masonryPrefetch { upcoming in                     // warm caches ahead of the render window
-    ImageCache.prefetch(upcoming.map { ($0.element.thumbnailURL, $0.context.size) })
+    ImageCache.prefetch(upcoming.map { ($0.element.thumbnailURL, $0.size) })
+}
+```
+
+Inside a cell, read the exact laid-out size from the environment — the ideal
+media decode target on any device:
+
+```swift
+struct SceneCell: View {
+    let scene: Scene
+
+    @Environment(\.masonryCellSize) private var cellSize
+
+    var body: some View {
+        RemoteImage(url: scene.thumbnailURL, targetSize: cellSize)
+    }
 }
 ```
 
@@ -44,22 +53,26 @@ Masonry(
 `.contentMargins(.horizontal, value, for: .scrollContent)` so the layout measures
 the post-margin width.
 
-### Configuration
+### Modifiers
 
-| Field | Default | Meaning |
+| Modifier | Default | Meaning |
 |---|---|---|
-| `columns` | `.fixed(2)` | `.fixed(n)` or `.adaptive(minWidth:)` — adaptive derives the count from the container width (min 1 either way) |
-| `spacing` | `8` | Gap between columns and stacked cells |
-| `clampRatio` | `nil` | Optional band cell ratios are clamped into; render your media fill-cropped to absorb the difference (cells are clipped to their frames). Ranges with a non-positive lower bound are ignored. |
-| `prefetchFactor` | `1` | Off-screen render margin, in viewport heights |
+| `.masonryColumns(_:)` | `.fixed(2)` | `.fixed(n)` or `.adaptive(minWidth:)` — adaptive derives the count from the container width (min 1 either way) |
+| `.masonrySpacing(_:)` | `8` | Gap between columns and stacked cells |
+| `.masonryClampRatio(_:)` | `nil` | Optional band cell ratios are clamped into; render your media fill-cropped to absorb the difference (cells are clipped to their frames). Ranges with a non-positive lower bound are ignored. |
+| `.masonryRenderMargin(_:)` | `1` | Off-screen render margin, in viewport heights |
+
+These are environment-backed, so they can be applied to the `Masonry` itself or
+any ancestor. The exception is `masonryPrefetch(distance:_:)`, which is typed to
+your element and must be called directly on `Masonry`.
 
 ### Prefetching
 
-`masonryPrefetch(distance:_:)` reports elements shortly before they enter the
-render window (`distance` is in viewport heights beyond it), each at most once
-per view identity — wire it to your image pipeline's prefetcher. The cell
-builder's `context.size` is the exact laid-out cell size, which makes a correct
-downsampling target on any device.
+`masonryPrefetch(distance:_:)` reports elements — each with its laid-out cell
+size — shortly before they enter the render window (`distance` is in viewport
+heights beyond it), each element at most once per view identity. Wire it to your
+image pipeline's prefetcher using the provided sizes so cache keys match what
+display-time decoding will look up.
 
 ## How it works
 

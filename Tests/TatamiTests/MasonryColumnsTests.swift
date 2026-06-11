@@ -1,27 +1,6 @@
+import CoreGraphics
 import Testing
 @testable import Tatami
-
-@Suite struct MasonryConfigurationTests {
-    @Test func defaultsAreSensible() {
-        let config = MasonryConfiguration()
-        #expect(config.columns == .fixed(2))
-        #expect(config.spacing == 8)
-        #expect(config.clampRatio == nil)
-        #expect(config.prefetchFactor == 1)
-    }
-
-    @Test func invalidValuesAreNormalized() {
-        let config = MasonryConfiguration(columns: .fixed(0), spacing: -4, prefetchFactor: -1)
-        #expect(config.columns.count(for: 300, spacing: 0) == 1)
-        #expect(config.spacing == 0)
-        #expect(config.prefetchFactor == 0)
-    }
-
-    @Test func nonPositiveClampRatioIsIgnored() {
-        let config = MasonryConfiguration(clampRatio: 0...2)
-        #expect(config.clampRatio == nil)
-    }
-}
 
 @Suite struct MasonryColumnsTests {
     @Test func fixedCountIsClampedToAtLeastOne() {
@@ -56,8 +35,35 @@ import Testing
         let layout = MasonryLayout<String>.calculate(
             items: [.init(id: "a", ratio: 1.0)],
             containerWidth: 350,
-            configuration: MasonryConfiguration(columns: .adaptive(minWidth: 110), spacing: 10)
+            columns: .adaptive(minWidth: 110),
+            spacing: 10
         )
         #expect(layout.entries[0].frame.width == 110)
+    }
+}
+
+@Suite struct MasonryCalculateNormalizationTests {
+    @Test func negativeSpacingIsTreatedAsZero() {
+        let layout = MasonryLayout<String>.calculate(
+            items: [.init(id: "a", ratio: 1.0), .init(id: "b", ratio: 1.0)],
+            containerWidth: 100,
+            columns: .fixed(1),
+            spacing: -10
+        )
+        // Zero spacing: b stacks directly below a.
+        #expect(layout.entries[1].frame.minY == 100)
+    }
+
+    @Test func nonPositiveClampRatioIsIgnored() {
+        let layout = MasonryLayout<String>.calculate(
+            items: [.init(id: "wide", ratio: 21.0 / 9.0)],
+            containerWidth: 100,
+            columns: .fixed(1),
+            spacing: 0,
+            clampRatio: 0...2
+        )
+        // A clamp band with a non-positive lower bound would permit zero-height
+        // division; it must be discarded, leaving the ratio untouched.
+        #expect(layout.entries[0].ratio == 21.0 / 9.0)
     }
 }

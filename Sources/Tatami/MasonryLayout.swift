@@ -36,15 +36,21 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
 
     /// Places each item into the currently shortest column (ties break leftmost),
     /// preserving source order top-to-bottom.
+    ///
+    /// Inputs are normalized defensively: negative spacing becomes zero, and a
+    /// `clampRatio` band with a non-positive lower bound is ignored.
     public static func calculate(
         items: [Item],
         containerWidth: CGFloat,
-        configuration: MasonryConfiguration
+        columns: MasonryColumns,
+        spacing: CGFloat,
+        clampRatio: ClosedRange<Double>? = nil
     ) -> Self {
         guard containerWidth > 0, !items.isEmpty else { return .empty }
 
-        let spacing = configuration.spacing
-        let columns = configuration.columns.count(for: containerWidth, spacing: spacing)
+        let spacing = max(0, spacing)
+        let clampRatio = clampRatio.flatMap { $0.lowerBound > 0 ? $0 : nil }
+        let columns = columns.count(for: containerWidth, spacing: spacing)
         let columnWidth = (containerWidth - spacing * CGFloat(columns - 1)) / CGFloat(columns)
         guard columnWidth > 0 else { return .empty }
 
@@ -53,7 +59,7 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
         entries.reserveCapacity(items.count)
 
         for (index, item) in items.enumerated() {
-            let ratio = Self.resolveRatio(item.ratio, clamp: configuration.clampRatio)
+            let ratio = Self.resolveRatio(item.ratio, clamp: clampRatio)
             let column = columnBottoms.indices.min { columnBottoms[$0] < columnBottoms[$1] } ?? 0
             let x = CGFloat(column) * (columnWidth + spacing)
             let y = columnBottoms[column] == 0 ? 0 : columnBottoms[column] + spacing

@@ -1,44 +1,44 @@
 import SwiftUI
 
-/// Per-cell layout facts handed to the cell builder.
-public struct MasonryCellContext: Equatable, Sendable {
-    /// Index of the item in the source collection.
-    public let index: Int
-    /// The exact size the cell is laid out at. Useful for sizing media decodes
-    /// (e.g. image downsampling targets) to what will actually be displayed.
-    public let size: CGSize
-}
-
 /// A vertically scrolling, virtualized column-masonry view.
 ///
 /// Frames are precomputed by ``MasonryLayout`` from each item's aspect ratio, so
 /// cell heights are deterministic and the scroll indicator never jumps. Only cells
-/// intersecting the viewport plus a prefetch margin exist at any time, so galleries
+/// intersecting the viewport plus a render margin exist at any time, so galleries
 /// with hundreds of media items stay cheap.
 ///
+/// Layout is configured with environment-backed modifiers, and each cell can read
+/// its exact laid-out size from `\.masonryCellSize`:
+///
 /// ```swift
-/// Masonry(
-///     scenes,
-///     configuration: .init(columns: .adaptive(minWidth: 130)),
-///     aspectRatio: { $0.ratio ?? 16 / 9 }
-/// ) { scene, context in
-///     SceneCell(scene: scene, targetSize: context.size)
+/// Masonry(scenes, aspectRatio: { $0.ratio ?? 16 / 9 }) { scene in
+///     SceneCell(scene: scene)   // reads @Environment(\.masonryCellSize)
 /// }
+/// .masonryColumns(.adaptive(minWidth: 150))
+/// .masonrySpacing(4)
+/// .masonryClampRatio((9.0 / 16.0)...(16.0 / 9.0))
 /// .masonryPrefetch { upcoming in
-///     ImageCache.prefetch(upcoming.map { ($0.element.thumbnailURL, $0.context.size) })
+///     ImageCache.warm(upcoming.map { ($0.element.thumbnailURL, $0.size) })
 /// }
 /// ```
+///
+/// > Note: `masonryPrefetch(distance:_:)` is typed to your element and must be
+/// > called directly on `Masonry`; the other modifiers work from any ancestor.
 public struct Masonry<Data: RandomAccessCollection, Cell: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let data: Data
-    private let configuration: MasonryConfiguration
-    private let cell: (Data.Element, MasonryCellContext) -> Cell
+    private let cell: (Data.Element) -> Cell
     /// Mapped once at init time so scroll-driven body evaluations do not re-invoke
     /// the aspect-ratio closure or allocate a new array on every band crossing.
     private let itemKeys: [MasonryLayout<Data.Element.ID>.Item]
 
     private var prefetchDistance: CGFloat = 1
-    private var prefetchHandler: (([(element: Data.Element, context: MasonryCellContext)]) -> Void)?
+    private var prefetchHandler: (([(element: Data.Element, size: CGSize)]) -> Void)?
+
+    @Environment(\.masonryColumns) private var columns
+    @Environment(\.masonrySpacing) private var spacing
+    @Environment(\.masonryClampRatio) private var clampRatio
+    @Environment(\.masonryRenderMargin) private var renderMargin
 
     @State private var layout: MasonryLayout<Data.Element.ID> = .empty
     @State private var containerWidth: CGFloat = 0
@@ -47,26 +47,24 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
 
     public init(
         _ data: Data,
-        configuration: MasonryConfiguration = MasonryConfiguration(),
         aspectRatio: @escaping (Data.Element) -> Double,
-        @ViewBuilder cell: @escaping (Data.Element, MasonryCellContext) -> Cell
+        @ViewBuilder cell: @escaping (Data.Element) -> Cell
     ) {
         self.data = data
-        self.configuration = configuration
         self.cell = cell
         self.itemKeys = data.map { MasonryLayout.Item(id: $0.id, ratio: aspectRatio($0)) }
     }
 
-    /// Registers a handler that receives elements shortly before they scroll into
-    /// the render window, so consumers can warm caches (e.g. start image
-    /// prefetching). Each element arrives with its ``MasonryCellContext`` so
-    /// decode targets can match the exact laid-out cell size. `distance` is
-    /// measured in viewport heights beyond the render window. Each element is
-    /// reported at most once per view identity, including across data updates —
-    /// treat the handler as cache-warming, not as an appearance event.
+    /// Registers a handler that receives elements (with their laid-out cell
+    /// sizes) shortly before they scroll into the render window, so consumers
+    /// can warm caches — e.g. start image prefetching at the exact decode size.
+    /// `distance` is measured in viewport heights beyond the render window.
+    /// Each element is reported at most once per view identity, including
+    /// across data updates — treat the handler as cache-warming, not as an
+    /// appearance event.
     public func masonryPrefetch(
         distance: CGFloat = 1,
-        _ handler: @escaping ([(element: Data.Element, context: MasonryCellContext)]) -> Void
+        _ handler: @escaping ([(element: Data.Element, size: CGSize)]) -> Void
     ) -> Self {
         var copy = self
         copy.prefetchDistance = max(0, distance)
@@ -78,16 +76,14 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(self.visibleEntries) { entry in
-                    self.cell(
-                        self.element(at: entry.index),
-                        MasonryCellContext(index: entry.index, size: entry.frame.size)
-                    )
-                    .frame(width: entry.frame.width, height: entry.frame.height)
-                    // Cells must never draw outside their computed frame: fill-mode
-                    // media reports oversized dimensions on ratio mismatch and would
-                    // otherwise bleed over neighboring cells.
-                    .clipped()
-                    .offset(x: entry.frame.minX, y: entry.frame.minY)
+                    self.cell(self.element(at: entry.index))
+                        .environment(\.masonryCellSize, entry.frame.size)
+                        .frame(width: entry.frame.width, height: entry.frame.height)
+                        // Cells must never draw outside their computed frame: fill-mode
+                        // media reports oversized dimensions on ratio mismatch and would
+                        // otherwise bleed over neighboring cells.
+                        .clipped()
+                        .offset(x: entry.frame.minX, y: entry.frame.minY)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: self.layout.contentHeight, alignment: .topLeading)
@@ -101,7 +97,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             ScrollBand(
                 offsetY: geometry.contentOffset.y + geometry.contentInsets.top,
                 viewportHeight: geometry.containerSize.height,
-                prefetchFactor: self.configuration.prefetchFactor
+                prefetchFactor: self.renderMargin
             )
         } action: { _, newBand in
             self.band = newBand
@@ -130,11 +126,17 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             // initial window from the top so first paint isn't empty.
             return CGRect(x: 0, y: 0, width: self.containerWidth, height: max(self.containerWidth * 3, 1200))
         }
-        return self.band.renderRect(width: self.containerWidth, prefetchFactor: self.configuration.prefetchFactor)
+        return self.band.renderRect(width: self.containerWidth, prefetchFactor: self.renderMargin)
     }
 
     private var layoutInputs: LayoutInputs<Data.Element.ID> {
-        LayoutInputs(items: self.itemKeys, width: self.containerWidth, configuration: self.configuration)
+        LayoutInputs(
+            items: self.itemKeys,
+            width: self.containerWidth,
+            columns: self.columns,
+            spacing: self.spacing,
+            clampRatio: self.clampRatio
+        )
     }
 
     private func recalculate() {
@@ -142,7 +144,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         self.layout = MasonryLayout.calculate(
             items: inputs.items,
             containerWidth: inputs.width,
-            configuration: inputs.configuration
+            columns: inputs.columns,
+            spacing: inputs.spacing,
+            clampRatio: inputs.clampRatio
         )
         self.dispatchPrefetch()
     }
@@ -156,10 +160,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         guard !fresh.isEmpty else { return }
         self.prefetchedIds.formUnion(fresh.map(\.id))
         handler(fresh.map { entry in
-            (
-                element: self.element(at: entry.index),
-                context: MasonryCellContext(index: entry.index, size: entry.frame.size)
-            )
+            (element: self.element(at: entry.index), size: entry.frame.size)
         })
     }
 
@@ -171,7 +172,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
 private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
     let items: [MasonryLayout<ID>.Item]
     let width: CGFloat
-    let configuration: MasonryConfiguration
+    let columns: MasonryColumns
+    let spacing: CGFloat
+    let clampRatio: ClosedRange<Double>?
 }
 
 // Note: #Preview macro requires Xcode's PreviewsMacros plugin and cannot be
@@ -187,13 +190,12 @@ private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
 //     let items = (0..<200).map { index in
 //         Item(id: index, ratio: ratios[index % ratios.count], hue: Double(index % 20) / 20)
 //     }
-//     return Masonry(
-//         items,
-//         configuration: MasonryConfiguration(columns: .fixed(3), spacing: 4, clampRatio: (9.0 / 16.0)...(16.0 / 9.0)),
-//         aspectRatio: \.ratio
-//     ) { item, _ in
+//     return Masonry(items, aspectRatio: \.ratio) { item in
 //         RoundedRectangle(cornerRadius: 8)
 //             .fill(Color(hue: item.hue, saturation: 0.5, brightness: 0.9))
 //             .overlay(Text("\(item.id)").font(.caption))
 //     }
+//     .masonryColumns(.fixed(3))
+//     .masonrySpacing(4)
+//     .masonryClampRatio((9.0 / 16.0)...(16.0 / 9.0))
 // }
