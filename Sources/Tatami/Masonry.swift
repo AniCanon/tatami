@@ -43,6 +43,10 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                 ForEach(self.visibleEntries) { entry in
                     self.cell(self.element(at: entry.index), entry.index)
                         .frame(width: entry.frame.width, height: entry.frame.height)
+                        // Cells must never draw outside their computed frame: fill-mode
+                        // media reports oversized dimensions on ratio mismatch and would
+                        // otherwise bleed over neighboring cells.
+                        .clipped()
                         .offset(x: entry.frame.minX, y: entry.frame.minY)
                 }
             }
