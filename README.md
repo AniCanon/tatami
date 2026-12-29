@@ -80,8 +80,34 @@ the post-margin width.
 | `.masonryRenderMargin(_:)` | `1` | Off-screen render margin, in viewport heights |
 
 These are environment-backed, so they can be applied to the `Masonry` itself or
-any ancestor. The exception is `masonryPrefetch(distance:_:)`, which is typed to
-your element and must be called directly on `Masonry`.
+any ancestor. Call `masonryPrefetch(distance:_:)` and `masonryPosition(_:)` directly
+on `Masonry`.
+
+### Sections and position
+
+Give sections stable, unique IDs and keep item IDs unique across the grid.
+Empty sections disappear. Headers use a shared 44-point estimate until measured.
+
+```swift
+@State private var position = MasonryPosition<Scene.ID>()
+
+var body: some View {
+    Masonry(sections: albums.map { MasonrySection(id: $0.name, items: $0.scenes) },
+            aspectRatio: { $0.aspectRatio ?? 1 }) { scene in
+        SceneCell(scene: scene)
+    } header: { section in
+        Text(section.id).font(.headline)
+    }
+    .masonryPosition(position)
+    .masonrySectionSpacing(16) // default 8
+}
+```
+
+Read `offset`, `visibleHeight`, `contentHeight` and `sectionOffsets` in a separate
+handle view. Use `scroll(to:)` or `scroll(toSection:)` with optional `animated: true`.
+For a custom label, `topSection(labelHeight:)` returns the section ID and a push
+distance to subtract from its y position. `item(at:)` takes a content point
+(add `offset` to a viewport point’s y coordinate).
 
 ### Prefetching
 

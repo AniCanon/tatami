@@ -7,6 +7,8 @@ public extension EnvironmentValues {
     /// Gap between columns and vertically stacked cells, in points.
     @Entry var masonrySpacing: CGFloat = 8
 
+    @Entry var masonrySectionSpacing: CGFloat = 8
+
     /// Optional band that cell aspect ratios are clamped into.
     @Entry var masonryClampRatio: ClosedRange<Double>? = nil
 
@@ -31,6 +33,11 @@ public extension View {
     /// Negative values are treated as zero. Defaults to 8.
     func masonrySpacing(_ spacing: CGFloat) -> some View {
         self.environment(\.masonrySpacing, spacing)
+    }
+
+    /// Gap from the tallest column to the next header. Defaults to 8.
+    func masonrySectionSpacing(_ spacing: CGFloat) -> some View {
+        self.environment(\.masonrySectionSpacing, max(0, spacing))
     }
 
     /// Clamps cell aspect ratios (width / height) into `range`, keeping extreme

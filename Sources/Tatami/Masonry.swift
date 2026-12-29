@@ -1,5 +1,15 @@
 import SwiftUI
 
+public struct MasonrySection<ID: Hashable, Data: RandomAccessCollection>: Identifiable {
+    public let id: ID
+    public let items: Data
+
+    public init(id: ID, items: Data) {
+        self.id = id
+        self.items = items
+    }
+}
+
 /// A vertically scrolling, virtualized column-masonry view.
 ///
 /// Frames are precomputed by ``MasonryLayout`` from each item's aspect ratio, so
@@ -22,15 +32,23 @@ import SwiftUI
 /// }
 /// ```
 ///
-/// > Note: `masonryPrefetch(distance:_:)` is typed to your element and must be
+/// > Note: `masonryPrefetch(distance:_:)` and `masonryPosition(_:)` must be
 /// > called directly on `Masonry`; the other modifiers work from any ancestor.
 public struct Masonry<Data: RandomAccessCollection, Cell: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
-    private let data: Data
+    private typealias Layout = MasonryLayout<Data.Element.ID>
+
+    private let data: [Data]
+    private let ids: [AnyHashable]
+    private let keys: [[Layout.Item]]
     private let cell: (Data.Element) -> Cell
-    /// Mapped once at init time so scroll-driven body evaluations do not re-invoke
-    /// the aspect-ratio closure or allocate a new array on every band crossing.
-    private let itemKeys: [MasonryLayout<Data.Element.ID>.Item]
+    private let header: ((Int) -> AnyView)?
+    private var externalPosition: MasonryPosition<Data.Element.ID>?
+
+    @State private var localPosition = MasonryPosition<Data.Element.ID>()
+    @State private var heights: [AnyHashable: HeaderMeasurement] = [:]
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.masonrySectionSpacing) private var sectionSpacing
 
     private var prefetchDistance: CGFloat = 1
     private var prefetchHandler: (([(element: Data.Element, size: CGSize)]) -> Void)?
@@ -50,9 +68,44 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         aspectRatio: @escaping (Data.Element) -> Double,
         @ViewBuilder cell: @escaping (Data.Element) -> Cell
     ) {
-        self.data = data
+        self.init(sections: [MasonrySection(id: 0, items: data)], aspectRatio: aspectRatio, cell: cell, headers: nil)
+    }
+
+    public init<ID: Hashable, Header: View>(
+        sections: [MasonrySection<ID, Data>],
+        aspectRatio: @escaping (Data.Element) -> Double,
+        @ViewBuilder cell: @escaping (Data.Element) -> Cell,
+        @ViewBuilder header: @escaping (MasonrySection<ID, Data>) -> Header
+    ) {
+        self.init(sections: sections, aspectRatio: aspectRatio, cell: cell, headers: { AnyView(header(sections[$0])) })
+    }
+
+    private init<ID: Hashable>(
+        sections: [MasonrySection<ID, Data>],
+        aspectRatio: (Data.Element) -> Double,
+        cell: @escaping (Data.Element) -> Cell,
+        headers: ((Int) -> AnyView)?
+    ) {
+        self.data = sections.map(\.items)
+        self.ids = sections.map { AnyHashable($0.id) }
+        self.keys = sections.map { section in
+            section.items.map { item in
+                let ratio = aspectRatio(item)
+                return Layout.Item(id: item.id, ratio: ratio.isNaN ? 0 : ratio)
+            }
+        }
         self.cell = cell
-        self.itemKeys = data.map { MasonryLayout.Item(id: $0.id, ratio: aspectRatio($0)) }
+        self.header = headers
+    }
+
+    public func masonryPosition(_ position: MasonryPosition<Data.Element.ID>) -> Self {
+        var copy = self
+        copy.externalPosition = position
+        return copy
+    }
+
+    private var position: MasonryPosition<Data.Element.ID> {
+        self.externalPosition ?? self.localPosition
     }
 
     /// Registers a handler that receives elements (with their laid-out cell
@@ -75,24 +128,46 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     public var body: some View {
         ScrollView {
             ZStack(alignment: .topLeading) {
-                ForEach(self.visibleEntries) { entry in
-                    self.cell(self.element(at: entry.index))
-                        .environment(\.masonryCellSize, entry.frame.size)
-                        .frame(width: entry.frame.width, height: entry.frame.height)
-                        // Cells must never draw outside their computed frame: fill-mode
-                        // media reports oversized dimensions on ratio mismatch and would
-                        // otherwise bleed over neighboring cells.
-                        .clipped()
-                        .offset(x: entry.frame.minX, y: entry.frame.minY)
+                ForEach(self.layout.groups(intersecting: self.renderRect), id: \.index) { group in
+                    if group.index < self.data.count {
+                        if let header = self.header, !self.data[group.index].isEmpty {
+                            let id = self.ids[group.index]
+                            header(group.index)
+                                .frame(width: self.containerWidth, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .onGeometryChange(for: HeaderMeasurement.self) { [textSize = self.textSize] proxy in
+                                    HeaderMeasurement(size: proxy.size, textSize: textSize)
+                                } action: { measurement in
+                                    if self.heights[id] != measurement { self.heights[id] = measurement }
+                                }
+                                .id(id)
+                                .offset(y: group.top)
+                                .accessibilitySortPriority(-Double(group.start))
+                        }
+                        ForEach(self.layout.entries(in: group, intersecting: self.renderRect)) { entry in
+                            if let item = self.element(entry, in: group) {
+                                self.cell(item)
+                                    .environment(\.masonryCellSize, entry.frame.size)
+                                    .frame(width: entry.frame.width, height: entry.frame.height)
+                                    // Fill-mode media reports oversized dimensions on ratio mismatch
+                                    // and would bleed over neighboring cells.
+                                    .clipped()
+                                    .offset(x: entry.frame.minX, y: entry.frame.minY)
+                                    .accessibilitySortPriority(-Double(entry.index) - 0.5)
+                            }
+                        }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: self.layout.contentHeight, alignment: .topLeading)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .frame(height: self.layout.contentHeight, alignment: .top)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
                 self.containerWidth = width
             }
         }
+        .modifier(MasonryScroll(position: self.position))
         .onScrollGeometryChange(for: ScrollBand.self) { geometry in
             ScrollBand(
                 offsetY: geometry.contentOffset.y + geometry.contentInsets.top,
@@ -108,17 +183,6 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         }
     }
 
-    private var visibleEntries: [MasonryLayout<Data.Element.ID>.Entry] {
-        // `layout` can be one frame staler than `data` (state updates after body
-        // evaluation), so drop entries whose index no longer exists. As a related
-        // limitation: if data is replaced at the same count before recalculate runs,
-        // a cell may render the new element's content under the old entry's identity
-        // and frame for one frame; this self-heals on the next layout pass.
-        self.layout
-            .entries(intersecting: self.renderRect)
-            .filter { $0.index < self.data.count }
-    }
-
     private var renderRect: CGRect {
         guard self.layout.contentHeight > 0 else { return .zero }
         guard self.band.viewportHeight > 0 else {
@@ -131,50 +195,93 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
 
     private var layoutInputs: LayoutInputs<Data.Element.ID> {
         LayoutInputs(
-            items: self.itemKeys,
+            ids: self.ids,
+            items: self.keys,
+            heights: self.heights,
+            textSize: self.textSize,
             width: self.containerWidth,
             columns: self.columns,
             spacing: self.spacing,
-            clampRatio: self.clampRatio
+            sectionSpacing: self.sectionSpacing,
+            clampRatio: self.clampRatio,
+            position: ObjectIdentifier(self.position),
+            hasHeader: self.header != nil
         )
     }
 
     private func recalculate() {
-        let inputs = self.layoutInputs
-        self.layout = MasonryLayout.calculate(
-            items: inputs.items,
-            containerWidth: inputs.width,
-            columns: inputs.columns,
-            spacing: inputs.spacing,
-            clampRatio: inputs.clampRatio
+        let sections = self.keys.indices.map { index in
+            let measurement = self.heights[self.ids[index]]
+            let current = measurement?.size.width == self.containerWidth && measurement?.textSize == self.textSize
+            let height = current ? measurement?.size.height : nil
+            return Layout.Section(
+                items: self.keys[index],
+                headerHeight: self.header == nil ? 0 : (height ?? 44)
+            )
+        }
+        let updated = self.layout.updating(
+            sections: sections,
+            containerWidth: self.containerWidth,
+            columns: self.columns,
+            spacing: self.spacing,
+            sectionSpacing: self.sectionSpacing,
+            clampRatio: self.clampRatio
         )
+        let viewport = CGRect(
+            x: 0, y: self.position.offset,
+            width: self.containerWidth, height: self.position.visibleHeight
+        )
+        let offset = self.layout.anchoredOffset(in: updated, viewport: viewport)
+        self.layout = updated
+        self.position.update(updated, sections: updated.groups.map { self.ids[$0.index] })
+        if let offset, offset != viewport.minY {
+            self.position.scroll(to: offset)
+        }
         self.dispatchPrefetch()
     }
 
     private func dispatchPrefetch() {
         guard let handler = self.prefetchHandler, self.band.viewportHeight > 0 else { return }
         let zone = self.renderRect.insetBy(dx: 0, dy: -(self.prefetchDistance * self.band.viewportHeight))
-        let fresh = self.layout
-            .entries(intersecting: zone)
-            .filter { $0.index < self.data.count && !self.prefetchedIds.contains($0.id) }
+        var fresh: [(element: Data.Element, size: CGSize)] = []
+        for group in self.layout.groups(intersecting: zone) {
+            for entry in self.layout.entries(in: group, intersecting: zone) {
+                guard !self.prefetchedIds.contains(entry.id), let item = self.element(entry, in: group) else { continue }
+                fresh.append((item, entry.frame.size))
+            }
+        }
         guard !fresh.isEmpty else { return }
-        self.prefetchedIds.formUnion(fresh.map(\.id))
-        handler(fresh.map { entry in
-            (element: self.element(at: entry.index), size: entry.frame.size)
-        })
+        self.prefetchedIds.formUnion(fresh.map { $0.element.id })
+        handler(fresh)
     }
 
-    private func element(at index: Int) -> Data.Element {
-        self.data[self.data.index(self.data.startIndex, offsetBy: index)]
+    private func element(_ entry: Layout.Entry, in group: Layout.Group) -> Data.Element? {
+        guard group.index < self.data.count else { return nil }
+        let items = self.data[group.index]
+        let index = entry.index - group.start
+        guard index < items.count else { return nil }
+        let item = items[items.index(items.startIndex, offsetBy: index)]
+        return item.id == entry.id ? item : nil
     }
 }
 
+private struct HeaderMeasurement: Equatable {
+    let size: CGSize
+    let textSize: DynamicTypeSize
+}
+
 private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
-    let items: [MasonryLayout<ID>.Item]
+    let ids: [AnyHashable]
+    let items: [[MasonryLayout<ID>.Item]]
+    let heights: [AnyHashable: HeaderMeasurement]
+    let textSize: DynamicTypeSize
     let width: CGFloat
     let columns: MasonryColumns
     let spacing: CGFloat
+    let sectionSpacing: CGFloat
     let clampRatio: ClosedRange<Double>?
+    let position: ObjectIdentifier
+    let hasHeader: Bool
 }
 
 // Note: #Preview macro requires Xcode's PreviewsMacros plugin and cannot be

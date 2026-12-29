@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Added sections with measured headers, section spacing and a demo switch.
+- Added an observable scroll position, top-section tracking and item lookup by point.
+- Indexed visible cells by section and column, reused placement on append and anchored visible content across edits.
+
 ## 0.1.1 "Open House" - 2026-06-11
 
 ### Added
