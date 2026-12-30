@@ -25,6 +25,42 @@ import Testing
         #expect(self.calculate([empty]) == .empty)
     }
 
+    @Test func footerSitsBelowTheTallestColumnAndPushesTheNextSection() {
+        func section(_ ids: Range<Int>, footer: CGFloat) -> Layout.Section {
+            Layout.Section(items: ids.map { Layout.Item(id: $0, ratio: 1) }, headerHeight: 20, footerHeight: footer)
+        }
+        let plain = self.calculate([self.section(0..<3), self.section(3..<5)])
+        let layout = self.calculate([section(0..<3, footer: 30), section(3..<5, footer: 12)])
+        #expect(layout.groups.map(\.footer) == [230, 395])
+        #expect(layout.groups.map(\.bottom) == [260, 407])
+        #expect(layout.groups.map(\.top) == [0, 275])
+        #expect(layout.entries.map { $0.frame.minY } == [20, 20, 130, 295, 295])
+        #expect(layout.contentHeight == 407)
+        #expect(layout.entries.map(\.frame.minX) == plain.entries.map(\.frame.minX))
+        #expect(self.calculate([section(0..<3, footer: -5), section(3..<5, footer: 0)]) == plain)
+
+        #expect(layout.item(at: CGPoint(x: 50, y: 240)) == nil)
+        #expect(layout.entries(intersecting: CGRect(x: 0, y: 232, width: 210, height: 26)).isEmpty)
+        #expect(layout.groups(intersecting: CGRect(x: 0, y: 232, width: 210, height: 26)).map(\.index) == [0])
+
+        let grown = self.calculate([section(0..<3, footer: 50), section(3..<5, footer: 12)], from: layout)
+        let inFooter = CGRect(x: 0, y: 240, width: 210, height: 100)
+        #expect(layout.anchoredOffset(in: grown, viewport: inFooter) == 240)
+        let inNextHeader = CGRect(x: 0, y: 280, width: 210, height: 100)
+        #expect(layout.anchoredOffset(in: grown, viewport: inNextHeader) == 300)
+    }
+
+    @Test @MainActor func labelWaitsThroughAFooter() {
+        let position = MasonryPosition<Int>()
+        let first = Layout.Section(items: [.init(id: 0, ratio: 1)], headerHeight: 20, footerHeight: 30)
+        let layout = self.calculate([first, self.section(1..<3)])
+        position.update(layout, sections: ["first", "last"])
+        #expect(position.sectionOffsets == ["first": 0, "last": 165])
+        position.update(offset: 140, height: 100)
+        #expect(position.topSection(labelHeight: 30)?.id == AnyHashable("first"))
+        #expect(position.topSection(labelHeight: 30)?.push == 5)
+    }
+
     @Test func headerlessSectionMatchesFlatLayout() {
         let section = self.section(0..<5, height: 0)
         let flat = Layout.calculate(items: section.items, containerWidth: 210, columns: .fixed(2), spacing: 10)

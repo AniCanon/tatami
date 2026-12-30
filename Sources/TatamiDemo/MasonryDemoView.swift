@@ -51,6 +51,11 @@ public struct MasonryDemoView: View {
                     Text("Group \(section.id + 1)")
                         .font(.headline)
                         .padding(.vertical, 8)
+                } footer: { section in
+                    Text("\(section.items.count) cells")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
                 }
                 .masonrySectionSpacing(16)
             } else {

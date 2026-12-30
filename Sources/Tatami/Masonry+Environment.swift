@@ -65,7 +65,10 @@ public extension View {
         })
     }
 
-    /// Gap from the tallest column to the next header. Defaults to 8.
+    /// Sets the distance between one section and the next, like
+    /// `listSectionSpacing(_:)`: from the bottom of a section (its footer, or
+    /// its tallest column) to the top of the following one. Negative values
+    /// are treated as zero. Defaults to 8.
     func masonrySectionSpacing(_ spacing: CGFloat) -> some View {
         self.environment(\.masonrySectionSpacing, max(0, spacing))
     }

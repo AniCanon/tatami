@@ -118,8 +118,8 @@ top edge of the viewport in place.
 
 ### Sections and position
 
-Give sections stable, unique IDs and keep item IDs unique across the grid.
-Empty sections disappear. Headers use a shared 44-point estimate until measured.
+Sections read like SwiftUI's `Section`: the cells first, then an optional
+`header`, then an optional `footer`. Leave out either closure, or both.
 
 ```swift
 @State private var position = MasonryPosition<Scene.ID>()
@@ -128,13 +128,26 @@ var body: some View {
     Masonry(sections: albums.map { MasonrySection(id: $0.name, items: $0.scenes) },
             aspectRatio: { $0.aspectRatio ?? 1 }) { scene in
         SceneCell(scene: scene)
-    } header: { section in
-        Text(section.id).font(.headline)
+    } header: { album in
+        Text(album.id).font(.headline)
+    } footer: { album in
+        Text("\(album.items.count) scenes").font(.footnote)
     }
     .masonryPosition(position)
-    .masonrySectionSpacing(16) // default 8
+    .masonrySectionSpacing(16) // default 8, like listSectionSpacing
 }
 ```
+
+Give sections stable, unique IDs and keep item IDs unique across the grid.
+Empty sections disappear, with their header and footer. Headers and footers
+span the full width, can be any height, and use a 44-point estimate until
+measured. `masonrySectionSpacing(_:)` is the distance from the end of one
+section to the start of the next.
+
+Sections are described by data, not by nesting `Section` views inside the
+grid as `List` does. A view builder would make SwiftUI build every cell's
+view value up front to learn its shape, and would leave prefetch without the
+elements it reports; with data, only the cells near the viewport are built.
 
 Read `offset`, `visibleHeight`, `contentHeight` and `sectionOffsets` in a separate
 handle view. Use `scroll(to:)` or `scroll(toSection:)` with optional `animated: true`.

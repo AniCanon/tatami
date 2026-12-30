@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
-- Added sections with measured headers, section spacing and a demo switch.
+- Added sections with measured headers and footers, section spacing and a demo switch. The initialisers follow SwiftUI's `Section`: cells, then an optional `header`, then an optional `footer`.
 - Added an observable scroll position, top-section tracking and item lookup by point.
 - Added `masonryGap(_:startingAt:)`: one wider gap between two columns at a chosen position, with columns sized separately on each side, and a demo switch. `MasonryLayout.calculate` has a matching overload.
 - A cell that changes height under the top edge of the viewport now keeps the same share of itself above it when the layout changes, and the same cell stays the anchor across layout changes until the reader scrolls.

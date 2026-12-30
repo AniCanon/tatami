@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// One group of items in a sectioned ``Masonry``: a stable, unique `id` and
+/// the items laid out under it. A section with no items is left out, along
+/// with its header and footer.
 public struct MasonrySection<ID: Hashable, Data: RandomAccessCollection>: Identifiable {
     public let id: ID
     public let items: Data
@@ -32,6 +35,21 @@ public struct MasonrySection<ID: Hashable, Data: RandomAccessCollection>: Identi
 /// }
 /// ```
 ///
+/// Sections follow the shape of SwiftUI's `Section` — content, then an
+/// optional `header`, then an optional `footer` — but stay data-driven, so
+/// every frame is known up front and only visible cells are built:
+///
+/// ```swift
+/// Masonry(sections: months.map { MasonrySection(id: $0.name, items: $0.scenes) },
+///         aspectRatio: \.ratio) { scene in
+///     SceneCell(scene: scene)
+/// } header: { month in
+///     Text(month.id).font(.headline)
+/// } footer: { month in
+///     Text("\(month.items.count) scenes").font(.footnote)
+/// }
+/// ```
+///
 /// > Note: `masonryPrefetch(distance:_:)` and `masonryPosition(_:)` must be
 /// > called directly on `Masonry`; the other modifiers work from any ancestor.
 public struct Masonry<Data: RandomAccessCollection, Cell: View>: View
@@ -43,10 +61,11 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let keys: [[Layout.Item]]
     private let cell: (Data.Element) -> Cell
     private let header: ((Int) -> AnyView)?
+    private let footer: ((Int) -> AnyView)?
     private var externalPosition: MasonryPosition<Data.Element.ID>?
 
     @State private var localPosition = MasonryPosition<Data.Element.ID>()
-    @State private var heights: [AnyHashable: HeaderMeasurement] = [:]
+    @State private var heights: [Accessory: AccessoryMeasurement] = [:]
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.masonrySectionSpacing) private var sectionSpacing
 
@@ -70,23 +89,71 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         aspectRatio: @escaping (Data.Element) -> Double,
         @ViewBuilder cell: @escaping (Data.Element) -> Cell
     ) {
-        self.init(sections: [MasonrySection(id: 0, items: data)], aspectRatio: aspectRatio, cell: cell, headers: nil)
+        self.init(
+            sections: [MasonrySection(id: 0, items: data)],
+            aspectRatio: aspectRatio, cell: cell, headers: nil, footers: nil
+        )
     }
 
+    /// Creates a grid in sections, each with a header above its cells and a
+    /// footer below them. Both span the full width and are measured, so they
+    /// can be any height. The closures come in the order of SwiftUI's
+    /// `Section`: content, `header`, `footer`.
+    public init<ID: Hashable, Header: View, Footer: View>(
+        sections: [MasonrySection<ID, Data>],
+        aspectRatio: @escaping (Data.Element) -> Double,
+        @ViewBuilder cell: @escaping (Data.Element) -> Cell,
+        @ViewBuilder header: @escaping (MasonrySection<ID, Data>) -> Header,
+        @ViewBuilder footer: @escaping (MasonrySection<ID, Data>) -> Footer
+    ) {
+        self.init(
+            sections: sections, aspectRatio: aspectRatio, cell: cell,
+            headers: { AnyView(header(sections[$0])) }, footers: { AnyView(footer(sections[$0])) }
+        )
+    }
+
+    /// Creates a grid in sections, each with a header above its cells.
     public init<ID: Hashable, Header: View>(
         sections: [MasonrySection<ID, Data>],
         aspectRatio: @escaping (Data.Element) -> Double,
         @ViewBuilder cell: @escaping (Data.Element) -> Cell,
         @ViewBuilder header: @escaping (MasonrySection<ID, Data>) -> Header
     ) {
-        self.init(sections: sections, aspectRatio: aspectRatio, cell: cell, headers: { AnyView(header(sections[$0])) })
+        self.init(
+            sections: sections, aspectRatio: aspectRatio, cell: cell,
+            headers: { AnyView(header(sections[$0])) }, footers: nil
+        )
+    }
+
+    /// Creates a grid in sections, each with a footer below its cells.
+    public init<ID: Hashable, Footer: View>(
+        sections: [MasonrySection<ID, Data>],
+        aspectRatio: @escaping (Data.Element) -> Double,
+        @ViewBuilder cell: @escaping (Data.Element) -> Cell,
+        @ViewBuilder footer: @escaping (MasonrySection<ID, Data>) -> Footer
+    ) {
+        self.init(
+            sections: sections, aspectRatio: aspectRatio, cell: cell,
+            headers: nil, footers: { AnyView(footer(sections[$0])) }
+        )
+    }
+
+    /// Creates a grid in sections with no header or footer: the columns start
+    /// again at each section, `masonrySectionSpacing(_:)` apart.
+    public init<ID: Hashable>(
+        sections: [MasonrySection<ID, Data>],
+        aspectRatio: @escaping (Data.Element) -> Double,
+        @ViewBuilder cell: @escaping (Data.Element) -> Cell
+    ) {
+        self.init(sections: sections, aspectRatio: aspectRatio, cell: cell, headers: nil, footers: nil)
     }
 
     private init<ID: Hashable>(
         sections: [MasonrySection<ID, Data>],
         aspectRatio: (Data.Element) -> Double,
         cell: @escaping (Data.Element) -> Cell,
-        headers: ((Int) -> AnyView)?
+        headers: ((Int) -> AnyView)?,
+        footers: ((Int) -> AnyView)?
     ) {
         self.data = sections.map(\.items)
         self.ids = sections.map { AnyHashable($0.id) }
@@ -98,6 +165,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         }
         self.cell = cell
         self.header = headers
+        self.footer = footers
     }
 
     public func masonryPosition(_ position: MasonryPosition<Data.Element.ID>) -> Self {
@@ -133,18 +201,12 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                 ForEach(self.layout.groups(intersecting: self.renderRect), id: \.index) { group in
                     if group.index < self.data.count {
                         if let header = self.header, !self.data[group.index].isEmpty {
-                            let id = self.ids[group.index]
-                            header(group.index)
-                                .frame(width: self.containerWidth, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .onGeometryChange(for: HeaderMeasurement.self) { [textSize = self.textSize] proxy in
-                                    HeaderMeasurement(size: proxy.size, textSize: textSize)
-                                } action: { measurement in
-                                    if self.heights[id] != measurement { self.heights[id] = measurement }
-                                }
-                                .id(id)
-                                .offset(y: group.top)
+                            self.accessory(header(group.index), .top, of: group, at: group.top)
                                 .accessibilitySortPriority(-Double(group.start))
+                        }
+                        if let footer = self.footer, !self.data[group.index].isEmpty {
+                            self.accessory(footer(group.index), .bottom, of: group, at: group.footer)
+                                .accessibilitySortPriority(-Double(group.start + group.body.items.count) + 0.25)
                         }
                         ForEach(self.layout.entries(in: group, intersecting: self.renderRect)) { entry in
                             if let item = self.element(entry, in: group) {
@@ -185,6 +247,28 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         }
     }
 
+    private func accessory(_ view: AnyView, _ edge: VerticalEdge, of group: Layout.Group, at y: CGFloat) -> some View {
+        let key = Accessory(section: self.ids[group.index], edge: edge)
+        return view
+            .frame(width: self.containerWidth, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: AccessoryMeasurement.self) { [textSize = self.textSize] proxy in
+                AccessoryMeasurement(size: proxy.size, textSize: textSize)
+            } action: { measurement in
+                if self.heights[key] != measurement { self.heights[key] = measurement }
+            }
+            .id(edge == .top ? key.section : AnyHashable(key))
+            .offset(y: y)
+    }
+
+    private func height(_ edge: VerticalEdge, section index: Int) -> CGFloat {
+        guard (edge == .top ? self.header : self.footer) != nil else { return 0 }
+        guard let measurement = self.heights[Accessory(section: self.ids[index], edge: edge)],
+              measurement.size.width == self.containerWidth, measurement.textSize == self.textSize
+        else { return 44 }
+        return measurement.size.height
+    }
+
     private var renderRect: CGRect {
         guard self.layout.contentHeight > 0 else { return .zero }
         guard self.band.viewportHeight > 0 else {
@@ -208,18 +292,17 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             sectionSpacing: self.sectionSpacing,
             clampRatio: self.clampRatio,
             position: ObjectIdentifier(self.position),
-            hasHeader: self.header != nil
+            hasHeader: self.header != nil,
+            hasFooter: self.footer != nil
         )
     }
 
     private func recalculate() {
         let sections = self.keys.indices.map { index in
-            let measurement = self.heights[self.ids[index]]
-            let current = measurement?.size.width == self.containerWidth && measurement?.textSize == self.textSize
-            let height = current ? measurement?.size.height : nil
-            return Layout.Section(
+            Layout.Section(
                 items: self.keys[index],
-                headerHeight: self.header == nil ? 0 : (height ?? 44)
+                headerHeight: self.height(.top, section: index),
+                footerHeight: self.height(.bottom, section: index)
             )
         }
         let updated = self.layout.updating(
@@ -275,7 +358,12 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     }
 }
 
-private struct HeaderMeasurement: Equatable {
+private struct Accessory: Hashable {
+    let section: AnyHashable
+    let edge: VerticalEdge
+}
+
+private struct AccessoryMeasurement: Equatable {
     let size: CGSize
     let textSize: DynamicTypeSize
 }
@@ -288,7 +376,7 @@ private struct HeldAnchor<ID: Hashable & Sendable> {
 private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
     let ids: [AnyHashable]
     let items: [[MasonryLayout<ID>.Item]]
-    let heights: [AnyHashable: HeaderMeasurement]
+    let heights: [Accessory: AccessoryMeasurement]
     let textSize: DynamicTypeSize
     let width: CGFloat
     let columns: MasonryColumns
@@ -298,6 +386,7 @@ private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
     let clampRatio: ClosedRange<Double>?
     let position: ObjectIdentifier
     let hasHeader: Bool
+    let hasFooter: Bool
 }
 
 // Note: #Preview macro requires Xcode's PreviewsMacros plugin and cannot be

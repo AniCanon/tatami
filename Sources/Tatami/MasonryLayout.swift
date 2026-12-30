@@ -27,6 +27,7 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
     struct Section: Equatable, Sendable {
         let items: [Item]
         let headerHeight: CGFloat
+        var footerHeight: CGFloat = 0
     }
 
     struct Group: Equatable, Sendable {
@@ -34,10 +35,12 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
         let start: Int
         let top: CGFloat
         let headerHeight: CGFloat
+        let footerHeight: CGFloat
         var body: Columns
 
         var origin: CGFloat { self.top + self.headerHeight }
-        var bottom: CGFloat { self.origin + self.body.height }
+        var footer: CGFloat { self.origin + self.body.height }
+        var bottom: CGFloat { self.footer + self.footerHeight }
 
         func entry(_ local: Entry) -> Entry {
             Entry(
@@ -184,7 +187,8 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
             let top = slot == 0 ? 0 : result.contentHeight + max(0, sectionSpacing)
             result.groups.append(Group(
                 index: index, start: start, top: top,
-                headerHeight: max(0, section.headerHeight), body: body
+                headerHeight: max(0, section.headerHeight),
+                footerHeight: max(0, section.footerHeight), body: body
             ))
             start += section.items.count
         }
@@ -236,6 +240,9 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
             let same = updated.groups.first { $0.index == group.index }
             if viewport.minY < group.origin, let same, same.body.items == group.body.items {
                 return (viewport.minY + (same.top - group.top), nil)
+            }
+            if group.footerHeight > 0, viewport.minY >= group.footer, let same, same.body.items == group.body.items {
+                return (viewport.minY + (same.footer - group.footer), nil)
             }
             for entry in self.entries(in: group, intersecting: viewport) {
                 let anchor = Anchor(id: entry.id, inset: viewport.minY - entry.frame.minY, height: entry.frame.height)
