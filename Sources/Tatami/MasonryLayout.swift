@@ -63,15 +63,15 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
 
         mutating func update(_ items: [Item], using metrics: Metrics) {
             if !items.starts(with: self.items) {
-                self = Columns(count: metrics.count)
+                self = Columns(count: metrics.tracks.count)
             }
             for index in self.items.count..<items.count {
                 let item = items[index]
                 let ratio = MasonryLayout.resolveRatio(item.ratio, clamp: metrics.clamp)
                 let column = self.bottoms.indices.min { self.bottoms[$0] < self.bottoms[$1] } ?? 0
-                let x = CGFloat(column) * (metrics.width + metrics.spacing)
+                let track = metrics.tracks[column]
                 let y = self.bottoms[column] == 0 ? 0 : self.bottoms[column] + metrics.spacing
-                let frame = CGRect(x: x, y: y, width: metrics.width, height: metrics.width / CGFloat(ratio))
+                let frame = CGRect(x: track.x, y: y, width: track.width, height: track.width / CGFloat(ratio))
                 self.entries.append(Entry(id: item.id, index: index, frame: frame, ratio: ratio))
                 self.indices[column].append(index)
                 self.bottoms[column] = frame.maxY
@@ -81,9 +81,22 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
         }
     }
 
+    struct Anchor: Equatable, Sendable {
+        let id: ID
+        let inset: CGFloat
+        let height: CGFloat
+
+        func offset(over frame: CGRect) -> CGFloat {
+            // A cell that changes height under the viewport's top edge keeps the same share of itself above it.
+            guard self.inset > 0, self.height > 0, frame.height != self.height else {
+                return frame.minY + self.inset
+            }
+            return frame.minY + self.inset * (frame.height / self.height)
+        }
+    }
+
     struct Metrics: Equatable, Sendable {
-        let count: Int
-        let width: CGFloat
+        let tracks: [ColumnTrack]
         let spacing: CGFloat
         let clamp: ClosedRange<Double>?
     }
@@ -119,21 +132,44 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
         )
     }
 
+    /// Calculates the layout ``Masonry`` produces under `masonryGap(_:startingAt:)`:
+    /// a band `gap` points wide whose leading edge is `x` points from the
+    /// leading edge of the container, with columns sized separately on each side.
+    public static func calculate(
+        items: [Item],
+        containerWidth: CGFloat,
+        columns: MasonryColumns,
+        spacing: CGFloat,
+        gap: CGFloat,
+        startingAt x: CGFloat,
+        clampRatio: ClosedRange<Double>? = nil
+    ) -> Self {
+        Self.empty.updating(
+            sections: [Section(items: items, headerHeight: 0)],
+            containerWidth: containerWidth,
+            columns: columns,
+            spacing: spacing,
+            gap: ColumnGap(width: gap, x: x),
+            sectionSpacing: 0,
+            clampRatio: clampRatio
+        )
+    }
+
     func updating(
         sections: [Section],
         containerWidth: CGFloat,
         columns: MasonryColumns,
         spacing: CGFloat,
+        gap: ColumnGap? = nil,
         sectionSpacing: CGFloat,
         clampRatio: ClosedRange<Double>? = nil
     ) -> Self {
         guard containerWidth > 0 else { return .empty }
         let spacing = max(0, spacing)
-        let count = columns.count(for: containerWidth, spacing: spacing)
-        let width = (containerWidth - spacing * CGFloat(count - 1)) / CGFloat(count)
-        guard width > 0 else { return .empty }
+        let tracks = columns.tracks(for: containerWidth, spacing: spacing, gap: gap)
+        guard !tracks.isEmpty else { return .empty }
         let metrics = Metrics(
-            count: count, width: width, spacing: spacing,
+            tracks: tracks, spacing: spacing,
             clamp: clampRatio.flatMap { $0.lowerBound > 0 ? $0 : nil }
         )
         var result = Self.empty
@@ -141,7 +177,7 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
         for (index, section) in sections.enumerated() where !section.items.isEmpty {
             let slot = result.groups.count
             var body = self.metrics == metrics && slot < self.groups.count
-                ? self.groups[slot].body : Columns(count: count)
+                ? self.groups[slot].body : Columns(count: tracks.count)
             if body.items != section.items {
                 body.update(section.items, using: metrics)
             }
@@ -186,23 +222,40 @@ public struct MasonryLayout<ID: Hashable & Sendable>: Equatable, Sendable {
     }
 
     func anchoredOffset(in updated: Self, viewport: CGRect) -> CGFloat? {
+        self.anchoring(in: updated, viewport: viewport)?.offset
+    }
+
+    func anchoring(
+        in updated: Self, viewport: CGRect, keeping held: Anchor? = nil
+    ) -> (offset: CGFloat, anchor: Anchor?)? {
         guard viewport.minY > 0 else { return nil }
+        if let held, let offset = updated.offset(keeping: held) {
+            return (offset, held)
+        }
         for group in self.groups(intersecting: viewport) {
             let same = updated.groups.first { $0.index == group.index }
             if viewport.minY < group.origin, let same, same.body.items == group.body.items {
-                return viewport.minY + (same.top - group.top)
+                return (viewport.minY + (same.top - group.top), nil)
             }
             for entry in self.entries(in: group, intersecting: viewport) {
+                let anchor = Anchor(id: entry.id, inset: viewport.minY - entry.frame.minY, height: entry.frame.height)
                 let local = entry.index - group.start
                 if let same,
                    local < same.body.entries.count, same.body.entries[local].id == entry.id {
-                    return viewport.minY + (same.entry(same.body.entries[local]).frame.minY - entry.frame.minY)
+                    return (anchor.offset(over: same.entry(same.body.entries[local]).frame), anchor)
                 }
-                for candidate in updated.groups {
-                    if let match = candidate.body.entries.first(where: { $0.id == entry.id }) {
-                        return viewport.minY + (candidate.entry(match).frame.minY - entry.frame.minY)
-                    }
+                if let offset = updated.offset(keeping: anchor) {
+                    return (offset, anchor)
                 }
+            }
+        }
+        return nil
+    }
+
+    func offset(keeping anchor: Anchor) -> CGFloat? {
+        for group in self.groups {
+            if let match = group.body.entries.first(where: { $0.id == anchor.id }) {
+                return anchor.offset(over: group.entry(match).frame)
             }
         }
         return nil

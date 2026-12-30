@@ -22,6 +22,8 @@ public struct MasonryDemoView: View {
     private static let ratios: [Double] = [1, 16 / 9, 9 / 16, 4 / 3, 3 / 4, 21 / 9, 2 / 3, 1]
 
     @State private var grouped = false
+    @State private var split = false
+    @State private var width: CGFloat = 0
     private let items: [Item]
 
     public init(itemCount: Int = 400) {
@@ -36,9 +38,12 @@ public struct MasonryDemoView: View {
 
     public var body: some View {
         VStack {
-            Toggle("Sections", isOn: self.$grouped)
-                .toggleStyle(.switch)
-                .padding(.horizontal)
+            HStack(spacing: 24) {
+                Toggle("Sections", isOn: self.$grouped)
+                Toggle("Gap", isOn: self.$split)
+            }
+            .toggleStyle(.switch)
+            .padding(.horizontal)
             if self.grouped {
                 Masonry(sections: self.sections, aspectRatio: \.ratio) { item in
                     DemoCell(item: item)
@@ -56,8 +61,14 @@ public struct MasonryDemoView: View {
         }
         .masonryColumns(.adaptive(minWidth: 110))
         .masonrySpacing(4)
+        .masonryGap(32, startingAt: self.split ? (self.width - 8) * 0.55 : nil)
         .masonryClampRatio((9.0 / 16.0)...(16.0 / 9.0))
         .contentMargins(.horizontal, 4, for: .scrollContent)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            self.width = width
+        }
     }
 
     private var sections: [MasonrySection<Int, ArraySlice<Item>>] {

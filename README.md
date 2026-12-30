@@ -76,12 +76,45 @@ the post-margin width.
 |---|---|---|
 | `.masonryColumns(_:)` | `.fixed(2)` | `.fixed(n)` or `.adaptive(minWidth:)` — adaptive derives the count from the container width (min 1 either way) |
 | `.masonrySpacing(_:)` | `8` | Gap between columns and stacked cells |
+| `.masonryGap(_:startingAt:)` | none | One gap between two columns that is wider than the spacing, at a position you choose; see [A wider gap](#a-wider-gap) |
 | `.masonryClampRatio(_:)` | `nil` | Optional band cell ratios are clamped into; render your media fill-cropped to absorb the difference (cells are clipped to their frames). Ranges with a non-positive lower bound are ignored. |
 | `.masonryRenderMargin(_:)` | `1` | Off-screen render margin, in viewport heights |
 
 These are environment-backed, so they can be applied to the `Masonry` itself or
 any ancestor. Call `masonryPrefetch(distance:_:)` and `masonryPosition(_:)` directly
 on `Masonry`.
+
+### A wider gap
+
+`masonryGap(_:startingAt:)` keeps a vertical band of the grid clear of cells.
+The first argument is the band's width; `startingAt` is its leading edge, in
+points from the leading edge of the scrolling content (the coordinates
+`item(at:)` uses, so after content margins). Pass `nil` to remove it.
+
+```swift
+Masonry(scenes, aspectRatio: \.ratio) { SceneCell(scene: $0) }
+    .masonryColumns(.fixed(4))
+    .masonrySpacing(6)
+    .masonryGap(48, startingAt: divider)   // divider: CGFloat?, nil for no gap
+```
+
+It is still one grid with one scroll. The columns on each side fill that side,
+so the two sides can have different column widths: in a grid 818 points wide,
+the example with `divider` at 426 gives two columns of 210 points, the gap,
+then two of 169. Cells keep going to the shortest column whichever side it is
+on, headers keep the full width, and `masonryCellSize` and prefetch report each
+cell's own size. Adding, moving or removing the gap keeps the cell under the
+top edge of the viewport in place.
+
+- `.fixed(n)` keeps `n` columns in total and shares them between the sides in
+  proportion to their widths.
+- `.adaptive(minWidth:)` fits as many columns as each side allows.
+- The gap is ignored, and the grid lays out exactly as without it, when both
+  sides cannot have a column: one column, a band that touches or passes either
+  edge, a side too narrow for its share of a fixed count to round up to one
+  column (under an eighth of the room with four columns), an adaptive side
+  narrower than `minWidth`, or a width that is zero, negative or not finite.
+- The width is exact, so it may also be narrower than the spacing.
 
 ### Sections and position
 
@@ -155,7 +188,8 @@ Two behaviors worth knowing, both deliberate:
 
 ## Limitations
 
-- Layout is left-to-right; right-to-left locales are not mirrored yet.
+- Layout is left-to-right; right-to-left locales are not mirrored yet, and
+  neither is the position given to `masonryGap(_:startingAt:)`.
 - Vertical scrolling only.
 
 ## License

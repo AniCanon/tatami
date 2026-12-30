@@ -14,12 +14,16 @@ import SwiftUI
     public init() {}
 
     public func scroll(to offset: CGFloat, animated: Bool = false) {
-        let y = min(max(0, offset), max(0, self.contentHeight - self.visibleHeight))
+        let y = self.reachable(offset)
         var transaction = Transaction(animation: animated ? .default : nil)
         transaction.disablesAnimations = !animated
         withTransaction(transaction) {
             self.target.scrollTo(y: y)
         }
+    }
+
+    func reachable(_ offset: CGFloat) -> CGFloat {
+        min(max(0, offset), max(0, self.contentHeight - self.visibleHeight))
     }
 
     public func scroll(toSection id: AnyHashable, animated: Bool = false) {

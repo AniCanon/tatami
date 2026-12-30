@@ -55,6 +55,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
 
     @Environment(\.masonryColumns) private var columns
     @Environment(\.masonrySpacing) private var spacing
+    @Environment(\.masonryGap) private var gap
     @Environment(\.masonryClampRatio) private var clampRatio
     @Environment(\.masonryRenderMargin) private var renderMargin
 
@@ -62,6 +63,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     @State private var containerWidth: CGFloat = 0
     @State private var band: ScrollBand = .initial
     @State private var prefetchedIds: Set<Data.Element.ID> = []
+    @State private var held: HeldAnchor<Data.Element.ID>?
 
     public init(
         _ data: Data,
@@ -202,6 +204,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             width: self.containerWidth,
             columns: self.columns,
             spacing: self.spacing,
+            gap: self.gap,
             sectionSpacing: self.sectionSpacing,
             clampRatio: self.clampRatio,
             position: ObjectIdentifier(self.position),
@@ -224,6 +227,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             containerWidth: self.containerWidth,
             columns: self.columns,
             spacing: self.spacing,
+            gap: self.gap,
             sectionSpacing: self.sectionSpacing,
             clampRatio: self.clampRatio
         )
@@ -231,11 +235,17 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             x: 0, y: self.position.offset,
             width: self.containerWidth, height: self.position.visibleHeight
         )
-        let offset = self.layout.anchoredOffset(in: updated, viewport: viewport)
+        // While the reader hasn't scrolled since the last relayout, the same cell stays the anchor,
+        // so a run of layout changes cannot drift from one anchor cell to the next.
+        let kept = self.held.flatMap { abs($0.offset - viewport.minY) < 1 ? $0.anchor : nil }
+        let target = self.layout.anchoring(in: updated, viewport: viewport, keeping: kept)
         self.layout = updated
         self.position.update(updated, sections: updated.groups.map { self.ids[$0.index] })
-        if let offset, offset != viewport.minY {
-            self.position.scroll(to: offset)
+        if let target, target.offset != viewport.minY {
+            self.position.scroll(to: target.offset)
+        }
+        self.held = target.flatMap { target in
+            target.anchor.map { HeldAnchor(anchor: $0, offset: self.position.reachable(target.offset)) }
         }
         self.dispatchPrefetch()
     }
@@ -270,6 +280,11 @@ private struct HeaderMeasurement: Equatable {
     let textSize: DynamicTypeSize
 }
 
+private struct HeldAnchor<ID: Hashable & Sendable> {
+    let anchor: MasonryLayout<ID>.Anchor
+    let offset: CGFloat
+}
+
 private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
     let ids: [AnyHashable]
     let items: [[MasonryLayout<ID>.Item]]
@@ -278,6 +293,7 @@ private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
     let width: CGFloat
     let columns: MasonryColumns
     let spacing: CGFloat
+    let gap: ColumnGap?
     let sectionSpacing: CGFloat
     let clampRatio: ClosedRange<Double>?
     let position: ObjectIdentifier

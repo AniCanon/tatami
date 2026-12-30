@@ -22,6 +22,10 @@ public extension EnvironmentValues {
     @Entry var masonryCellSize: CGSize = .zero
 }
 
+extension EnvironmentValues {
+    @Entry var masonryGap: ColumnGap? = nil
+}
+
 public extension View {
     /// Sets the column policy for ``Masonry`` views in this hierarchy:
     /// `.fixed(n)` or `.adaptive(minWidth:)`. Defaults to `.fixed(2)`.
@@ -33,6 +37,32 @@ public extension View {
     /// Negative values are treated as zero. Defaults to 8.
     func masonrySpacing(_ spacing: CGFloat) -> some View {
         self.environment(\.masonrySpacing, spacing)
+    }
+
+    /// Keeps a vertical band of the grid clear of cells, so one gap between two
+    /// columns is `width` points wide instead of the spacing. `x` is the band's
+    /// leading edge, in points from the leading edge of the scrolling content
+    /// (the same coordinates as ``MasonryPosition/item(at:)``, so after content
+    /// margins). Pass `nil` for no gap, the default.
+    ///
+    /// The columns on each side are sized to fill that side, so the two sides
+    /// can differ in column width. `.fixed(n)` keeps `n` columns in total,
+    /// shared between the sides in proportion to their widths;
+    /// `.adaptive(minWidth:)` fits as many columns as each side allows.
+    /// Headers still span the full width, and cells are still placed in the
+    /// shortest column whichever side it is on.
+    ///
+    /// The gap is ignored, and the grid lays out as if it were not set, when
+    /// both sides cannot have a column: a single column, a band that touches
+    /// or passes either edge, a side too narrow for its share of a fixed
+    /// count to round up to one column, an adaptive side narrower than
+    /// `minWidth`, or a width or position that is not finite, or a width that
+    /// is zero or negative. Like the rest of the layout, the band is not
+    /// mirrored for right-to-left.
+    func masonryGap(_ width: CGFloat, startingAt x: CGFloat?) -> some View {
+        self.environment(\.masonryGap, x.flatMap { x in
+            width.isFinite && x.isFinite && width > 0 ? ColumnGap(width: width, x: x) : nil
+        })
     }
 
     /// Gap from the tallest column to the next header. Defaults to 8.
