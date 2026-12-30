@@ -78,11 +78,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     @Environment(\.masonryClampRatio) private var clampRatio
     @Environment(\.masonryRenderMargin) private var renderMargin
 
-    @State private var layout: MasonryLayout<Data.Element.ID> = .empty
     @State private var containerWidth: CGFloat = 0
     @State private var band: ScrollBand = .initial
     @State private var prefetchedIds: Set<Data.Element.ID> = []
-    @State private var held: HeldAnchor<Data.Element.ID>?
 
     public init(
         _ data: Data,
@@ -196,9 +194,14 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     }
 
     public var body: some View {
+        // The layout is a function of the inputs, resolved in the same pass that draws it.
+        // Routing it through state set by an `onChange` let it fall a frame behind for good
+        // whenever a measurement arrived in the frame that had already run the action.
+        let layout = self.position.resolve(self.inputs)
+        let renderRect = self.renderRect(for: layout)
         ScrollView {
             ZStack(alignment: .topLeading) {
-                ForEach(self.layout.groups(intersecting: self.renderRect), id: \.index) { group in
+                ForEach(layout.groups(intersecting: renderRect), id: \.index) { group in
                     if group.index < self.data.count {
                         if let header = self.header, !self.data[group.index].isEmpty {
                             self.accessory(header(group.index), .top, of: group, at: group.top)
@@ -208,7 +211,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                             self.accessory(footer(group.index), .bottom, of: group, at: group.footer)
                                 .accessibilitySortPriority(-Double(group.start + group.body.items.count) + 0.25)
                         }
-                        ForEach(self.layout.entries(in: group, intersecting: self.renderRect)) { entry in
+                        ForEach(layout.entries(in: group, intersecting: renderRect)) { entry in
                             if let item = self.element(entry, in: group) {
                                 self.cell(item)
                                     .environment(\.masonryCellSize, entry.frame.size)
@@ -224,11 +227,12 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .frame(height: self.layout.contentHeight, alignment: .top)
+            .frame(height: layout.contentHeight, alignment: .top)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
                 self.containerWidth = width
+                self.publish()
             }
         }
         .modifier(MasonryScroll(position: self.position))
@@ -242,9 +246,18 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             self.band = newBand
             self.dispatchPrefetch()
         }
-        .onChange(of: self.layoutInputs, initial: true) {
-            self.recalculate()
+        .onChange(of: LayoutToken(position: ObjectIdentifier(self.position), declared: self.position.declared), initial: true) {
+            self.publish()
         }
+    }
+
+    /// Runs outside `body`, from each place a layout input can change. The measurements report
+    /// here themselves, because they arrive in the frame whose `onChange` has already run, and
+    /// SwiftUI runs an `onChange` action once a frame; the `onChange` covers what the caller sets.
+    private func publish() {
+        _ = self.position.resolve(self.inputs)
+        self.position.publish()
+        self.dispatchPrefetch()
     }
 
     private func accessory(_ view: AnyView, _ edge: VerticalEdge, of group: Layout.Group, at y: CGFloat) -> some View {
@@ -252,10 +265,12 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         return view
             .frame(width: self.containerWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: AccessoryMeasurement.self) { [textSize = self.textSize] proxy in
-                AccessoryMeasurement(size: proxy.size, textSize: textSize)
+            .onGeometryChange(for: AccessoryMeasurement.self) { [width = self.containerWidth, textSize = self.textSize] proxy in
+                AccessoryMeasurement(height: proxy.size.height, width: width, textSize: textSize)
             } action: { measurement in
-                if self.heights[key] != measurement { self.heights[key] = measurement }
+                guard self.heights[key] != measurement else { return }
+                self.heights[key] = measurement
+                self.publish()
             }
             .id(edge == .top ? key.section : AnyHashable(key))
             .offset(y: y)
@@ -264,13 +279,13 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private func height(_ edge: VerticalEdge, section index: Int) -> CGFloat {
         guard (edge == .top ? self.header : self.footer) != nil else { return 0 }
         guard let measurement = self.heights[Accessory(section: self.ids[index], edge: edge)],
-              measurement.size.width == self.containerWidth, measurement.textSize == self.textSize
+              measurement.width == self.containerWidth, measurement.textSize == self.textSize
         else { return 44 }
-        return measurement.size.height
+        return measurement.height
     }
 
-    private var renderRect: CGRect {
-        guard self.layout.contentHeight > 0 else { return .zero }
+    private func renderRect(for layout: Layout) -> CGRect {
+        guard layout.contentHeight > 0 else { return .zero }
         guard self.band.viewportHeight > 0 else {
             // Scroll geometry hasn't been delivered yet: render a conservative
             // initial window from the top so first paint isn't empty.
@@ -279,66 +294,41 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         return self.band.renderRect(width: self.containerWidth, prefetchFactor: self.renderMargin)
     }
 
-    private var layoutInputs: LayoutInputs<Data.Element.ID> {
-        LayoutInputs(
+    private var inputs: MasonryInputs<Data.Element.ID> {
+        MasonryInputs(
             ids: self.ids,
-            items: self.keys,
-            heights: self.heights,
-            textSize: self.textSize,
+            sections: self.keys.indices.map { index in
+                Layout.Section(
+                    items: self.keys[index],
+                    headerHeight: self.height(.top, section: index),
+                    footerHeight: self.height(.bottom, section: index)
+                )
+            },
             width: self.containerWidth,
             columns: self.columns,
             spacing: self.spacing,
             gap: self.gap,
             sectionSpacing: self.sectionSpacing,
             clampRatio: self.clampRatio,
-            position: ObjectIdentifier(self.position),
-            hasHeader: self.header != nil,
-            hasFooter: self.footer != nil
+            textSize: self.textSize,
+            accessories: self.accessories
         )
     }
 
-    private func recalculate() {
-        let sections = self.keys.indices.map { index in
-            Layout.Section(
-                items: self.keys[index],
-                headerHeight: self.height(.top, section: index),
-                footerHeight: self.height(.bottom, section: index)
-            )
-        }
-        let updated = self.layout.updating(
-            sections: sections,
-            containerWidth: self.containerWidth,
-            columns: self.columns,
-            spacing: self.spacing,
-            gap: self.gap,
-            sectionSpacing: self.sectionSpacing,
-            clampRatio: self.clampRatio
-        )
-        let viewport = CGRect(
-            x: 0, y: self.position.offset,
-            width: self.containerWidth, height: self.position.visibleHeight
-        )
-        // While the reader hasn't scrolled since the last relayout, the same cell stays the anchor,
-        // so a run of layout changes cannot drift from one anchor cell to the next.
-        let kept = self.held.flatMap { abs($0.offset - viewport.minY) < 1 ? $0.anchor : nil }
-        let target = self.layout.anchoring(in: updated, viewport: viewport, keeping: kept)
-        self.layout = updated
-        self.position.update(updated, sections: updated.groups.map { self.ids[$0.index] })
-        if let target, target.offset != viewport.minY {
-            self.position.scroll(to: target.offset)
-        }
-        self.held = target.flatMap { target in
-            target.anchor.map { HeldAnchor(anchor: $0, offset: self.position.reachable(target.offset)) }
-        }
-        self.dispatchPrefetch()
+    private var accessories: VerticalEdge.Set {
+        var edges: VerticalEdge.Set = []
+        if self.header != nil { edges.insert(.top) }
+        if self.footer != nil { edges.insert(.bottom) }
+        return edges
     }
 
     private func dispatchPrefetch() {
         guard let handler = self.prefetchHandler, self.band.viewportHeight > 0 else { return }
-        let zone = self.renderRect.insetBy(dx: 0, dy: -(self.prefetchDistance * self.band.viewportHeight))
+        let layout = self.position.layout
+        let zone = self.renderRect(for: layout).insetBy(dx: 0, dy: -(self.prefetchDistance * self.band.viewportHeight))
         var fresh: [(element: Data.Element, size: CGSize)] = []
-        for group in self.layout.groups(intersecting: zone) {
-            for entry in self.layout.entries(in: group, intersecting: zone) {
+        for group in layout.groups(intersecting: zone) {
+            for entry in layout.entries(in: group, intersecting: zone) {
                 guard !self.prefetchedIds.contains(entry.id), let item = self.element(entry, in: group) else { continue }
                 fresh.append((item, entry.frame.size))
             }
@@ -363,30 +353,16 @@ private struct Accessory: Hashable {
     let edge: VerticalEdge
 }
 
+/// A header or footer's height, with the width and text size it was asked to fit.
 private struct AccessoryMeasurement: Equatable {
-    let size: CGSize
-    let textSize: DynamicTypeSize
-}
-
-private struct HeldAnchor<ID: Hashable & Sendable> {
-    let anchor: MasonryLayout<ID>.Anchor
-    let offset: CGFloat
-}
-
-private struct LayoutInputs<ID: Hashable & Sendable>: Equatable {
-    let ids: [AnyHashable]
-    let items: [[MasonryLayout<ID>.Item]]
-    let heights: [Accessory: AccessoryMeasurement]
-    let textSize: DynamicTypeSize
+    let height: CGFloat
     let width: CGFloat
-    let columns: MasonryColumns
-    let spacing: CGFloat
-    let gap: ColumnGap?
-    let sectionSpacing: CGFloat
-    let clampRatio: ClosedRange<Double>?
+    let textSize: DynamicTypeSize
+}
+
+private struct LayoutToken: Equatable {
     let position: ObjectIdentifier
-    let hasHeader: Bool
-    let hasFooter: Bool
+    let declared: Int
 }
 
 // Note: #Preview macro requires Xcode's PreviewsMacros plugin and cannot be

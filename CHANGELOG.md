@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Added an observable scroll position, top-section tracking and item lookup by point.
 - Added `masonryGap(_:startingAt:)`: one wider gap between two columns at a chosen position, with columns sized separately on each side, and a demo switch. `MasonryLayout.calculate` has a matching overload.
 - A cell that changes height under the top edge of the viewport now keeps the same share of itself above it when the layout changes, and the same cell stays the anchor across layout changes until the reader scrolls.
+- Fixed cells drawn over a header after the width, columns and gap changed together: the layout is now resolved from its inputs in the pass that draws it, so it cannot stay behind a height measured in the same frame.
 - Indexed visible cells by section and column, reused placement on append and anchored visible content across edits.
 
 ## 0.1.1 "Open House" - 2026-06-11
