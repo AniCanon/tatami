@@ -201,6 +201,63 @@ import Testing
         }
     }
 
+    @Test func resizingDuringAScrollKeepsTheLastJumpOnTheSamePicture() throws {
+        let shape = Shape()
+        shape.sections = Self.sections()
+        let position = MasonryPosition<Int>()
+        let grid = Grid(shape: shape, position: position, margin: 1)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top > 60
+            } action: { _, scrolled in
+                guard scrolled, !shape.narrow else { return }
+                position.scroll(to: 300)
+                let first = position.target
+                shape.narrow = true
+                position.scroll(to: 160)
+                #expect(position.target == first)
+            }
+        let window = self.host(grid)
+        defer { window.close() }
+
+        self.settle(window)
+        let before = try #require(self.frame(of: 0, in: position))
+        let share = (160 - before.minY) / before.height
+        position.scroll(to: 80)
+        self.settle(window)
+        let after = try #require(self.frame(of: 0, in: position))
+        #expect(after.minY == 140)
+        #expect(after.width == 196)
+        #expect(abs(position.offset - after.minY - share * after.height) < 1)
+        #expect(position.inFlight == nil)
+    }
+
+    @Test func jumpsDuringAnInsertionKeepTheLastPictureOnTop() throws {
+        let shape = Shape()
+        shape.narrow = true
+        shape.sections = Self.sections()
+        let position = MasonryPosition<Int>()
+        let window = self.host(Grid(shape: shape, position: position, margin: 1))
+        defer { window.close() }
+
+        self.settle(window)
+        let before = try #require(self.frame(of: 0, in: position))
+        position.scroll(to: 80)
+        let first = position.target
+        let row = (900..<903).map { Tile(id: $0, ratio: 1) }
+        shape.sections[0] = MasonrySection(id: 0, items: row + shape.sections[0].items)
+        position.scroll(to: 600)
+        position.scroll(to: before.minY + 50)
+        #expect(position.target == first)
+
+        self.settle(window)
+        let after = try #require(self.frame(of: 0, in: position))
+        #expect(after.minY > before.minY)
+        #expect(abs(position.offset - after.minY - 50) < 1)
+        position.scroll(to: 0)
+        self.settle(window)
+        #expect(position.offset == 0)
+    }
+
     @Test func insertingAndDeletingAboveKeepsThePictureOnTop() throws {
         let shape = Shape()
         shape.sections = Self.sections()

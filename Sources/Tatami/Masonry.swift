@@ -232,7 +232,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                 proxy.size.width
             } action: { width in
                 self.containerWidth = width
-                self.publish()
+                self.publishMeasurements()
             }
         }
         .modifier(MasonryScroll(position: self.position))
@@ -246,17 +246,16 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             self.band = newBand
             self.dispatchPrefetch()
         }
-        .onChange(of: LayoutToken(position: ObjectIdentifier(self.position), declared: self.position.declared), initial: true) {
-            self.publish()
+        .onChange(of: LayoutToken(position: ObjectIdentifier(self.position), version: self.position.version), initial: true) {
+            self.position.publish()
+            self.dispatchPrefetch()
         }
     }
 
-    /// Runs outside `body`, from each place a layout input can change. The measurements report
-    /// here themselves, because they arrive in the frame whose `onChange` has already run, and
-    /// SwiftUI runs an `onChange` action once a frame; the `onChange` covers what the caller sets.
-    private func publish() {
-        _ = self.position.resolve(self.inputs)
-        self.position.publish()
+    // SwiftUI runs an onChange action only once a frame. Measurements can
+    // arrive later in that same frame.
+    private func publishMeasurements() {
+        self.position.publish(measuring: self.inputs)
         self.dispatchPrefetch()
     }
 
@@ -270,7 +269,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
             } action: { measurement in
                 guard self.heights[key] != measurement else { return }
                 self.heights[key] = measurement
-                self.publish()
+                self.publishMeasurements()
             }
             .id(edge == .top ? key.section : AnyHashable(key))
             .offset(y: y)
@@ -362,7 +361,7 @@ private struct AccessoryMeasurement: Equatable {
 
 private struct LayoutToken: Equatable {
     let position: ObjectIdentifier
-    let declared: Int
+    let version: Int
 }
 
 // Note: #Preview macro requires Xcode's PreviewsMacros plugin and cannot be
