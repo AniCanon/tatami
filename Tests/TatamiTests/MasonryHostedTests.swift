@@ -82,7 +82,8 @@ import Testing
             styleMask: [.borderless], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view)
+        // Without a trackpad macOS keeps a scroll bar on screen that takes width from the grid.
+        window.contentView = NSHostingView(rootView: view.scrollIndicators(.never))
         window.orderFrontRegardless()
         return window
     }
