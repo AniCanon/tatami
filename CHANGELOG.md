@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+## 0.2.1 "Steady Step" - 2026-12-31
+
+### Fixed
+
+- Fixed a possible freeze when a grid changes size during a flick. Jumps and layout corrections now wait for the current scroll to finish or be interrupted, keeping only the latest destination.
+- Kept the requested picture in place when items are inserted or the grid resizes between jumps.
+
 ## 0.2.0 "Adjoining Rooms" - 2026-12-31
 
 ### Added
